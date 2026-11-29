@@ -7,6 +7,7 @@
   let team = [];
   let inboxes = [];
   let allTags = [];
+  let templates = [];
   let me = '';
   let listMap = new Map(); // Gmail-Thread-ID -> Datensatz
   let listLoadedAt = 0;
@@ -75,6 +76,7 @@
     if (data && data.team) team = data.team;
     if (data && data.inboxes) inboxes = data.inboxes;
     if (data && data.tags) allTags = data.tags;
+    if (data && data.templates) templates = data.templates;
     if (data && data.me) me = String(data.me).toLowerCase();
   }
 
@@ -421,6 +423,7 @@
     };
     const st = STATUSES.find((x) => x.id === status);
     const myTags = r.tags || [];
+    const myTemplates = templates.filter((t) => !t.inbox || t.inbox === r.inbox);
     const caret = '<svg class="ti-caret" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>';
     const inboxIcon = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4a3 3 0 0 1-6 0H5V5h14v10z"/></svg>';
     const personIcon = '<span class="ti-avatar ti-avatar-none"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></span>';
@@ -469,6 +472,16 @@
             </div>` : ''}
           </div>
         </div>
+        ${myTemplates.length ? `
+        <div class="ti-prop">
+          <span class="ti-prop-label">Vorlage</span>
+          <label class="ti-dd">
+            <select class="ti-template" aria-label="Vorlage einfügen">
+              <option value="">Vorlage einfügen …</option>
+              ${myTemplates.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}
+            </select>${caret}
+          </label>
+        </div>` : ''}
       </div>
 
       ${cur.error ? `<div class="ti-sec ti-error">${esc(cur.error)}</div>` : ''}
@@ -496,6 +509,14 @@
     // Status: auswählen = sofort gesetzt
     panel.querySelector('.ti-status-select').onchange = (e) => {
       if (e.target.value !== status) mutate('status', { status: e.target.value });
+    };
+
+    // Vorlage: in die Antwort einfügen (öffnet bei Bedarf „Antworten“)
+    const tplSel = panel.querySelector('.ti-template');
+    if (tplSel) tplSel.onchange = async () => {
+      const t = myTemplates[Number(tplSel.value)];
+      tplSel.value = '';
+      if (t) await insertTemplate(t, r);
     };
 
     // Tags: Dropdown mit allen Tags zum An-/Abhaken, Suche und „neu anlegen“
@@ -564,6 +585,62 @@
   document.addEventListener('mousedown', (e) => {
     if (cur.tagOpen && !e.target.closest('.ti-tagbox')) { cur.tagOpen = false; renderPanel(); }
   }, true);
+
+  // ------------------------------------------------------------ Vorlagen einfügen
+
+  function fillPlaceholders(text, record) {
+    const myName = nameOf(me) || '';
+    const fromRaw = String(record.from || '');
+    const m = fromRaw.match(/^\s*"?([^"<]+?)"?\s*</);
+    const customer = m ? m[1].trim() : '';
+    const map = {
+      MeinName: myName,
+      MeinVorname: myName.split(' ')[0],
+      KundeName: customer,
+      KundeVorname: customer.split(' ')[0],
+    };
+    return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k) => (k in map ? map[k] : all))
+      // „Hallo ,“ vermeiden, wenn der Kundenname unbekannt ist
+      .replace(/ ,/g, ',');
+  }
+
+  function visibleEditor() {
+    const main = mainArea();
+    if (!main) return null;
+    for (const el of main.querySelectorAll('[contenteditable="true"][g_editable="true"], div[contenteditable="true"][role="textbox"]')) {
+      if (el.offsetParent !== null) return el;
+    }
+    return null;
+  }
+
+  function clickReply() {
+    const main = mainArea();
+    if (!main) return false;
+    const btn = main.querySelector('.ams.bkH') ||
+      [...main.querySelectorAll('[role="button"], span.ams')].find((b) => /^(antworten|reply)$/i.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  }
+
+  async function insertTemplate(t, record) {
+    let editor = visibleEditor();
+    if (!editor && clickReply()) {
+      for (let i = 0; i < 30 && !editor; i++) { await new Promise((res) => setTimeout(res, 100)); editor = visibleEditor(); }
+    }
+    if (!editor) {
+      cur.error = 'Bitte zuerst in Gmail auf „Antworten“ klicken, dann die Vorlage wählen.';
+      renderPanel();
+      return;
+    }
+    const text = fillPlaceholders(t.text, record);
+    const html = esc(text).replace(/\n/g, '<br>');
+    editor.focus();
+    const ok = document.execCommand && document.execCommand('insertHTML', false, html);
+    if (!ok) editor.innerHTML = html + editor.innerHTML;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
+    if (cur.error) { cur.error = ''; renderPanel(); }
+  }
 
   // ------------------------------------------------------------ Posteingangsliste
 
