@@ -96,21 +96,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Team-Paket bauen
+        id: build
         env:
           WEB_APP_URL: ${{ vars.WEB_APP_URL }}
         run: |
           if [ -z "$WEB_APP_URL" ]; then
-            echo "::error::Die Variable WEB_APP_URL fehlt noch (Settings → Secrets and variables → Actions → Variables)."
-            exit 1
+            echo "::warning::Die Variable WEB_APP_URL fehlt noch (Settings → Secrets and variables → Actions → Variables) – Team-Paket wurde nicht gebaut."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           bash scripts/build-package.sh "$WEB_APP_URL" "${{ github.run_number }}" dist/team-inbox-fuer-chrome-web-store.zip
+          echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Team-Paket zum Herunterladen bereitstellen
+        if: steps.build.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: team-inbox-paket
           path: dist/team-inbox-fuer-chrome-web-store.zip
           retention-days: 30
       - name: Im Chrome Web Store veröffentlichen
+        if: steps.build.outputs.built == 'true'
         env:
           CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
           CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
