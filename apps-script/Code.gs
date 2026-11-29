@@ -1,0 +1,1092 @@
+/**
+ * Team-Inbox – Backend (Google Apps Script)
+ *
+ * - Zuweisungen und Notizen liegen in einem Google Sheet, das alle im Team bearbeiten dürfen.
+ * - Team-Postfächer (z. B. info@, fulfillment@) sind Google-Gruppen. Der Admin legt in der
+ *   Erweiterung fest, wer Mitglied ist; jedes Mitglied bekommt in Gmail automatisch einen
+ *   Ordner (Label) "Team/<Name>" mit passendem Filter.
+ * - Die Web-App läuft als "Nutzer, der auf die Web-App zugreift": jede Person arbeitet mit
+ *   ihren eigenen Rechten und ihrem eigenen Postfach.
+ */
+
+// Die Tabelle legt setup() automatisch an. Nur ausfüllen, wenn ihr eine bestimmte Tabelle nutzen wollt.
+const SPREADSHEET_ID = '';
+
+// Soll die zugewiesene Person eine kurze Info-Mail bekommen?
+const SEND_NOTIFICATIONS = true;
+
+const LABEL_PARENT = 'Team';
+const LABEL_ASSIGNED = 'Team/Mir zugewiesen';
+const LABEL_BY_PERSON = 'Team/Zugewiesen'; // darunter ein Ordner je Person mit offenen Zuweisungen
+const SYSTEM_AUTHOR = 'Team-Inbox';          // Autor automatischer Verlaufseinträge
+
+// Status einer Mail
+const STATUS_NEW = 'neu';                    // gilt als ungelesen
+const STATUS_PENDING = 'ausstehend';         // wir warten auf eine Info
+const STATUS_CLOSED = 'geschlossen';         // fertig – verschwindet aus Posteingang und Team-Ordner
+const STATUS_LABEL = { neu: 'Neu', ausstehend: 'Ausstehend', geschlossen: 'Geschlossen' };
+
+/** Alte Werte aus früheren Versionen übersetzen. */
+function normStatus_(s) {
+  s = String(s || '').toLowerCase();
+  if (s === 'erledigt') return STATUS_CLOSED;
+  if (s === STATUS_PENDING || s === STATUS_CLOSED) return s;
+  return STATUS_NEW;
+}
+const PRESENCE_TTL_MS = 45 * 1000;           // so lange gilt „sieht gerade / antwortet gerade“
+
+const SHEETS = {
+  assign:  { name: 'Zuweisungen', headers: ['key', 'subject', 'from', 'assignee', 'status', 'threadIds', 'createdAt', 'updatedAt', 'updatedBy', 'inbox', 'tags', 'statusAt'] },
+  notes:   { name: 'Notizen',     headers: ['key', 'author', 'createdAt', 'text', 'type'] },
+  team:    { name: 'Team',        headers: ['email', 'name', 'lastSeen'] },
+  inboxes: { name: 'Postfaecher', headers: ['address', 'name', 'members', 'skipInbox', 'updatedAt'] },
+  tags:    { name: 'Tags',        headers: ['name', 'createdBy', 'createdAt'] },
+};
+
+/**
+ * Einmal im Editor ausführen: legt die Tabelle "Team-Inbox Daten" in deinem Drive an
+ * (falls noch keine da ist) und richtet die Tabellenblätter ein.
+ */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  if (!SPREADSHEET_ID && !props.getProperty('spreadsheetId')) {
+    const ss = SpreadsheetApp.create('Team-Inbox Daten');
+    props.setProperty('spreadsheetId', ss.getId());
+  }
+  Object.keys(SHEETS).forEach(k => sheet_(SHEETS[k]));
+  const team = sheet_(SHEETS.team);
+  if (team.getLastRow() < 2) team.appendRow([Session.getActiveUser().getEmail(), '']);
+  const first = ss_().getSheets()[0];
+  if (first.getName() !== SHEETS.assign.name && first.getLastRow() === 0) ss_().deleteSheet(first);
+  console.log('Fertig. Tabelle: ' + ss_().getUrl());
+}
+
+// ---------------------------------------------------------------- Web-App
+
+function doGet(e) {
+  if (e && e.parameter && e.parameter.payload) return respond_(e.parameter.payload);
+  const me = Session.getActiveUser().getEmail();
+  return HtmlService.createHtmlOutput(
+    '<div style="font-family:system-ui,sans-serif;padding:40px 24px;text-align:center">' +
+    '<div style="font-size:48px">✅</div>' +
+    '<h2 style="margin:8px 0">Team-Inbox ist aktiviert</h2>' +
+    '<p style="color:#5f6368">Angemeldet als <b>' + escapeHtml_(me) + '</b>.<br>' +
+    'Dieses Fenster schließt sich gleich von selbst.</p></div>'
+  ).setTitle('Team-Inbox');
+}
+
+function doPost(e) {
+  return respond_(e && e.postData ? e.postData.contents : '{}');
+}
+
+function respond_(raw) {
+  let out;
+  try {
+    out = { ok: true, data: route_(JSON.parse(raw || '{}')) };
+  } catch (err) {
+    out = { ok: false, error: (err && err.message) || String(err) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function route_(req) {
+  const me = String(Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (!me) throw new Error('Benutzer unbekannt. Bitte die Team-Inbox in Gmail einmal aktivieren.');
+
+  switch (req.action) {
+    case 'whoami': {
+      const admin = isAdmin_(me);
+      return Object.assign(meta_(me), { isAdmin: admin, sheetUrl: admin ? ss_().getUrl() : '' });
+    }
+
+    case 'get':
+      return Object.assign(meta_(me), { record: getRecord_(req) });
+
+    case 'assign': {
+      const assignee = String(req.assignee || '').trim().toLowerCase();
+      if (assignee && !readTeam_().some(t => t.email === assignee)) {
+        throw new Error(assignee + ' gehört nicht zum Team.');
+      }
+      const comment = String(req.comment || '').trim().slice(0, 2000);
+      let previous = '';
+      const record = update_(req, me, row => {
+        previous = String(row.assignee || '').toLowerCase();
+        row.assignee = assignee;
+        if (!row.status) row.status = STATUS_NEW;
+        if (normStatus_(row.status) === STATUS_CLOSED) { row.status = STATUS_NEW; row.statusAt = new Date(); }
+      }, () => {
+        if (previous === assignee && !comment) return;
+        let text;
+        if (!assignee) text = 'hat die Zuweisung aufgehoben – die Mail liegt wieder im Team-Postfach';
+        else if (assignee === me) text = previous ? 'hat die Mail übernommen' : 'hat die Mail sich selbst zugewiesen';
+        else text = (previous ? 'hat die Mail weitergegeben an ' : 'hat die Mail zugewiesen an ') + displayName_(assignee);
+        appendNote_(req.key, me, text + (comment ? ': „' + comment + '“' : ''), 'system');
+      });
+      if (SEND_NOTIFICATIONS && assignee && assignee !== me && assignee !== previous) {
+        notify_(assignee, me, record, comment);
+      }
+      return { record: record };
+    }
+
+    case 'status': {
+      const status = normStatus_(req.status);
+      let before = '';
+      return { record: update_(req, me, row => {
+        before = normStatus_(row.status);
+        row.status = status;
+        if (status !== before || !row.statusAt) row.statusAt = new Date();
+      }, () => {
+        if (before === status) return;
+        appendNote_(req.key, me, 'hat den Status auf „' + STATUS_LABEL[status] + '“ gesetzt', 'system');
+      }) };
+    }
+
+    case 'addNote': {
+      const text = String(req.text || '').trim();
+      if (!text) throw new Error('Die Notiz ist leer.');
+      if (text.length > 5000) throw new Error('Die Notiz ist zu lang (max. 5000 Zeichen).');
+      const record = update_(req, me, () => {}, () => {
+        appendNote_(req.key, me, text, 'note');
+      });
+      return { record: record };
+    }
+
+    case 'tag': {
+      const op = req.op === 'remove' ? 'remove' : 'add';
+      let tag = normalizeTag_(req.tag);
+      if (!tag) throw new Error('Bitte einen Tag-Namen eingeben.');
+      if (op === 'add') tag = ensureTag_(tag, me);
+      const record = update_(req, me, row => {
+        const list = splitList_(row.tags).filter(t => t.toLowerCase() !== tag.toLowerCase());
+        if (op === 'add') list.push(tag);
+        row.tags = joinList_(list);
+      });
+      return { record: record, tags: readTags_() };
+    }
+
+    case 'list':
+      return Object.assign(meta_(me), { records: list_() });
+
+    case 'presence':
+      return { others: presence_(me, req) };
+
+    case 'sync':
+      return sync_(me);
+
+    // ----- nur Admin
+    case 'adminLoad':
+      requireAdmin_(me);
+      return adminLoad_();
+
+    case 'adminSaveInbox':
+      requireAdmin_(me);
+      return adminSaveInbox_(req, me);
+
+    case 'adminRemoveInbox':
+      requireAdmin_(me);
+      return adminRemoveInbox_(req);
+
+    case 'adminSendWelcome': {
+      requireAdmin_(me);
+      const ib = readInboxes_().find(i => i.address === String(req.address || '').toLowerCase());
+      if (!ib) throw new Error('Postfach nicht gefunden.');
+      const to = (req.members || ib.members).filter(m => ib.members.indexOf(m) >= 0);
+      to.forEach(m => sendWelcome_(m, ib, me, req.webAppUrl));
+      return { sent: to };
+    }
+
+    case 'adminDeleteTag': {
+      requireAdmin_(me);
+      const tag = normalizeTag_(req.tag).toLowerCase();
+      withLock_(() => {
+        const tt = readTable_(SHEETS.tags);
+        tt.rows.filter(r => String(r.name).toLowerCase() === tag).reverse().forEach(r => tt.sh.deleteRow(r._row));
+        const at = readTable_(SHEETS.assign);
+        const col = SHEETS.assign.headers.indexOf('tags') + 1;
+        at.rows.forEach(r => {
+          const list = splitList_(r.tags);
+          const next = list.filter(t => t.toLowerCase() !== tag);
+          if (next.length !== list.length) at.sh.getRange(r._row, col).setValue(joinList_(next));
+        });
+      });
+      return { tags: readTags_() };
+    }
+
+    case 'adminSetConfig':
+      requireAdmin_(me);
+      PropertiesService.getScriptProperties().setProperty('extensionUrl', String(req.extensionUrl || '').trim());
+      return { config: config_() };
+
+    default:
+      throw new Error('Unbekannte Aktion: ' + req.action);
+  }
+}
+
+// ---------------------------------------------------------------- Zuweisungen & Notizen
+
+function meta_(me) {
+  return {
+    me: me,
+    team: readTeam_(),
+    inboxes: readInboxes_().map(ib => ({ address: ib.address, name: ib.name, members: ib.members })),
+    tags: readTags_(),
+  };
+}
+
+/**
+ * Ermittelt einen postfachübergreifenden Schlüssel für die Unterhaltung:
+ * die Message-ID der ersten Nachricht. Die Thread-ID aus Gmail ist je Postfach
+ * verschieden, die Message-ID ist überall gleich.
+ */
+function resolve_(threadId) {
+  if (!threadId) throw new Error('Keine Thread-ID übergeben.');
+  const thread = GmailApp.getThreadById(threadId);
+  if (!thread) throw new Error('Unterhaltung nicht gefunden.');
+  const first = thread.getMessages()[0];
+  const headerText = [first.getTo(), first.getCc(), first.getHeader('List-Id'), first.getHeader('Delivered-To')].join(' ').toLowerCase();
+  return {
+    key: messageKey_(first, threadId),
+    subject: thread.getFirstMessageSubject() || '(kein Betreff)',
+    from: first.getFrom() || '',
+    inbox: matchInbox_(headerText),
+  };
+}
+
+function matchInbox_(text) {
+  const ib = readInboxes_().find(i => text.indexOf(i.address) >= 0 || text.indexOf('<' + i.address.replace('@', '.') + '>') >= 0);
+  return ib ? ib.address : '';
+}
+
+function getRecord_(req) {
+  const info = resolve_(req.threadId);
+  const table = readTable_(SHEETS.assign);
+  const row = table.rows.find(r => r.key === info.key);
+  if (!row) {
+    return toRecord_({ key: info.key, subject: info.subject, from: info.from, inbox: info.inbox, assignee: '', status: '', threadIds: '|' + req.threadId + '|' }, []);
+  }
+  // Thread-ID dieses Postfachs merken, damit die Liste in Gmail Markierungen zeigen kann.
+  if (!hasThreadId_(row, req.threadId) || (!row.inbox && info.inbox)) {
+    withLock_(() => {
+      const fresh = readTable_(SHEETS.assign).rows.find(r => r.key === info.key);
+      if (!fresh) return;
+      addThreadId_(fresh, req.threadId);
+      if (!fresh.inbox && info.inbox) fresh.inbox = info.inbox;
+      table.sh.getRange(fresh._row, 1, 1, SHEETS.assign.headers.length).setValues([rowValues_(fresh)]);
+      row.threadIds = fresh.threadIds;
+      row.inbox = fresh.inbox;
+    });
+  }
+  if (!row.inbox) row.inbox = info.inbox;
+  return toRecord_(row, notesFor_(info.key));
+}
+
+function update_(req, me, mutate, extra) {
+  if (!req.key) throw new Error('Kein Schlüssel übergeben.');
+  let row;
+  withLock_(() => {
+    const table = readTable_(SHEETS.assign);
+    row = table.rows.find(r => r.key === req.key);
+    const now = new Date();
+    if (!row) {
+      row = { key: req.key, subject: req.subject || '', from: req.from || '', assignee: '', status: STATUS_NEW, threadIds: '', createdAt: now, inbox: req.inbox || '' };
+    }
+    mutate(row);
+    if (req.threadId) addThreadId_(row, req.threadId);
+    if (!row.inbox && req.inbox) row.inbox = req.inbox;
+    row.updatedAt = now;
+    row.updatedBy = me;
+    const values = rowValues_(row);
+    if (row._row) table.sh.getRange(row._row, 1, 1, values.length).setValues([values]);
+    else table.sh.appendRow(values);
+    if (extra) extra();
+  });
+  return toRecord_(row, notesFor_(req.key));
+}
+
+function rowValues_(row) {
+  return SHEETS.assign.headers.map(h => (h === 'createdAt' || h === 'updatedAt' || h === 'statusAt') ? (row[h] || '') : safe_(row[h]));
+}
+
+function list_() {
+  const counts = {};
+  readTable_(SHEETS.notes).rows.forEach(n => { if (n.type !== 'system') counts[n.key] = (counts[n.key] || 0) + 1; });
+  return readTable_(SHEETS.assign).rows
+    .map(r => Object.assign(toRecord_(r, null), { noteCount: counts[r.key] || 0 }))
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, 500);
+}
+
+function notesFor_(key) {
+  return readTable_(SHEETS.notes).rows
+    .filter(n => n.key === key)
+    .map(n => ({ author: n.author, createdAt: iso_(n.createdAt), text: String(n.text), type: String(n.type || 'note') }))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+function appendNote_(key, author, text, type) {
+  sheet_(SHEETS.notes).appendRow([safe_(key), author, new Date(), safe_(text), type || 'note']);
+}
+
+// ---------------------------------------------------------------- Tags
+
+function normalizeTag_(t) {
+  return String(t || '').replace(/[|\n\r\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
+}
+
+function readTags_() {
+  const seen = {};
+  return readTable_(SHEETS.tags).rows
+    .map(r => normalizeTag_(r.name))
+    .filter(n => n && !seen[n.toLowerCase()] && (seen[n.toLowerCase()] = true))
+    .sort((a, b) => a.localeCompare(b, 'de'));
+}
+
+/** Gibt den vorhandenen Tag (mit dessen Schreibweise) zurück oder legt ihn neu an. */
+function ensureTag_(tag, me) {
+  let result = tag;
+  withLock_(() => {
+    const existing = readTags_().find(t => t.toLowerCase() === tag.toLowerCase());
+    if (existing) result = existing;
+    else sheet_(SHEETS.tags).appendRow([safe_(tag), me, new Date()]);
+  });
+  return result;
+}
+
+function splitList_(s) {
+  return String(s || '').split('|').map(x => x.trim()).filter(Boolean);
+}
+
+function joinList_(list) {
+  return list.length ? '|' + list.join('|') + '|' : '';
+}
+
+function displayName_(email) {
+  const t = readTeam_().find(x => x.email === String(email).toLowerCase());
+  return (t && t.name) || String(email).split('@')[0];
+}
+
+function notify_(to, me, record, comment) {
+  try {
+    const link = record.key.indexOf('thread:') === 0 ? '' :
+      '\n\nÖffnen: https://mail.google.com/mail/u/0/#search/rfc822msgid%3A' + encodeURIComponent(record.key);
+    MailApp.sendEmail({
+      to: to,
+      subject: '[Team-Inbox] Dir zugewiesen: ' + record.subject,
+      name: 'Team-Inbox',
+      body: displayName_(me) + ' hat dir diese E-Mail zugewiesen:\n\n' +
+            'Betreff: ' + record.subject + '\nVon: ' + record.from +
+            (comment ? '\n\nNachricht von ' + displayName_(me) + ': ' + comment : '') +
+            '\n\nDu findest sie in deinem Posteingang und im Ordner „Team/Mir zugewiesen“.' + link,
+    });
+  } catch (err) {
+    console.warn('Benachrichtigung fehlgeschlagen: ' + err);
+  }
+}
+
+// ---------------------------------------------------------------- Gmail-Ordner je Person
+
+/**
+ * Läuft im Postfach der aufrufenden Person:
+ * - legt für jedes Team-Postfach, in dem sie Mitglied ist, Label + Filter an (bzw. aktualisiert sie)
+ * - entfernt Label + Filter von Postfächern, in denen sie nicht mehr Mitglied ist
+ * - pflegt das Label "Team/Mir zugewiesen"
+ */
+function sync_(me) {
+  const props = PropertiesService.getUserProperties();
+  const state = JSON.parse(props.getProperty('ti_state') || '{}');
+  const report = { added: [], removed: [], assigned: 0 };
+
+  let labels = Gmail.Users.Labels.list('me').labels || [];
+  const filters = (Gmail.Users.Settings.Filters.list('me').filter) || [];
+
+  const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
+  const ensureLabel = (name, oldId) => {
+    let l = findLabel(name, null);
+    if (l) return l;
+    const old = oldId && labels.find(x => x.id === oldId);
+    if (old) { // Postfach wurde umbenannt → Label umbenennen statt neu anlegen
+      l = Gmail.Users.Labels.patch({ name: name }, 'me', old.id);
+    } else {
+      l = Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me');
+    }
+    labels = labels.filter(x => x.id !== l.id).concat([l]);
+    return l;
+  };
+
+  const inboxes = readInboxes_();
+  const mine = inboxes.filter(ib => ib.members.indexOf(me) >= 0);
+
+  if (mine.length) ensureLabel(LABEL_PARENT);
+
+  mine.forEach(ib => {
+    const prev = state[ib.address] || {};
+    const labelName = LABEL_PARENT + '/' + ib.name;
+    const label = ensureLabel(labelName, prev.labelId);
+    const query = inboxQuery_(ib.address);
+    const removeIds = ib.skipInbox ? ['INBOX'] : [];
+
+    const existing = prev.filterId && filters.find(f => f.id === prev.filterId);
+    const same = existing &&
+      existing.criteria && existing.criteria.query === query &&
+      existing.action && JSON.stringify(existing.action.addLabelIds || []) === JSON.stringify([label.id]) &&
+      JSON.stringify(existing.action.removeLabelIds || []) === JSON.stringify(removeIds);
+
+    let filterId = prev.filterId;
+    if (!same) {
+      if (existing) tryIt_(() => Gmail.Users.Settings.Filters.remove('me', existing.id));
+      const action = { addLabelIds: [label.id] };
+      if (removeIds.length) action.removeLabelIds = removeIds;
+      filterId = Gmail.Users.Settings.Filters.create({ criteria: { query: query }, action: action }, 'me').id;
+    }
+
+    if (!prev.filterId) {
+      // Erstes Mal: vorhandene Mails dieses Postfachs ebenfalls einsortieren
+      const gLabel = GmailApp.getUserLabelByName(labelName);
+      const threads = GmailApp.search(query, 0, 300);
+      for (let i = 0; i < threads.length; i += 100) gLabel.addToThreads(threads.slice(i, i + 100));
+      report.added.push(ib.name);
+    }
+    state[ib.address] = { labelId: label.id, filterId: filterId };
+  });
+
+  // Nicht mehr Mitglied → Filter und Label entfernen (die Mails selbst bleiben in "Alle Nachrichten")
+  Object.keys(state).forEach(addr => {
+    if (mine.some(ib => ib.address === addr)) return;
+    const s = state[addr];
+    if (s.filterId) tryIt_(() => Gmail.Users.Settings.Filters.remove('me', s.filterId));
+    if (s.labelId) tryIt_(() => Gmail.Users.Labels.remove('me', s.labelId));
+    const ib = inboxes.find(i => i.address === addr);
+    report.removed.push(ib ? ib.name : addr);
+    delete state[addr];
+  });
+
+  const lastSync = Number(props.getProperty('ti_lastSyncAt')) || 0;
+  const syncStarted = Date.now();
+  report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
+  report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
+  syncAssignments_(me, props, labels, ensureLabel, report, lastSync);
+  props.setProperty('ti_lastSyncAt', String(syncStarted));
+
+  props.setProperty('ti_state', JSON.stringify(state));
+  touchLastSeen_(me);
+  report.inboxes = mine.map(ib => ib.name);
+  report.sendAs = sendAsStatus_(me, mine);
+  return report;
+}
+
+/**
+ * Zuweisungen im eigenen Postfach sichtbar machen:
+ * - "Team/Mir zugewiesen" + Posteingang für alles, was mir offen zugewiesen ist
+ * - "Team/Zugewiesen/<Name>" für jede Person mit offenen Zuweisungen (Überblick fürs Team)
+ * Geschlossene oder abgegebene Mails werden wieder aus dem Posteingang genommen –
+ * aber nur, wenn das Script sie selbst dorthin gelegt hat.
+ */
+function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
+  const open = readTable_(SHEETS.assign).rows
+    .filter(r => r.assignee && normStatus_(r.status) !== STATUS_CLOSED)
+    .slice(0, 200);
+
+  // Message-ID → Thread-ID in diesem Postfach (nur Treffer werden gemerkt)
+  const cache = JSON.parse(props.getProperty('ti_threads') || '{}');
+  const newCache = {};
+  const findThread = (key) => {
+    key = String(key);
+    if (cache[key]) {
+      const t = tryIt_(() => GmailApp.getThreadById(cache[key]));
+      if (t) { newCache[key] = cache[key]; return t; }
+    }
+    const t = key.indexOf('thread:') === 0
+      ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
+      : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
+    if (t) newCache[key] = t.getId();
+    return t;
+  };
+
+  const wanted = {};          // Labelname → { threadId: thread }
+  const inboxWanted = {};     // threadId → thread
+  wanted[LABEL_ASSIGNED] = {};
+  open.forEach(r => {
+    const t = findThread(r.key);
+    if (!t) return; // Mail liegt nicht in meinem Postfach
+    const id = t.getId();
+    const person = LABEL_BY_PERSON + '/' + displayName_(r.assignee).replace(/[\/\\]/g, '-');
+    (wanted[person] = wanted[person] || {})[id] = t;
+    if (String(r.assignee).toLowerCase() === me) {
+      wanted[LABEL_ASSIGNED][id] = t;
+      inboxWanted[id] = t;
+    }
+  });
+  props.setProperty('ti_threads', JSON.stringify(newCache));
+
+  // Alle von uns verwalteten Zuweisungs-Labels abgleichen
+  const names = {};
+  Object.keys(wanted).forEach(n => { names[n] = true; });
+  labels.forEach(l => { if (l.name.indexOf(LABEL_BY_PERSON + '/') === 0 || l.name === LABEL_ASSIGNED) names[l.name] = true; });
+  const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
+  if (anyWanted) { ensureLabel(LABEL_PARENT); ensureLabel(LABEL_BY_PERSON); }
+
+  Object.keys(names).forEach(name => {
+    const want = wanted[name] || {};
+    const wantIds = Object.keys(want);
+    const isPerson = name.indexOf(LABEL_BY_PERSON + '/') === 0;
+    if (!wantIds.length && isPerson) { // niemand mehr offen → Ordner entfernen
+      const l = labels.find(x => x.name === name);
+      if (l) tryIt_(() => Gmail.Users.Labels.remove('me', l.id));
+      return;
+    }
+    if (!wantIds.length && !GmailApp.getUserLabelByName(name)) return;
+    ensureLabel(name);
+    const gl = GmailApp.getUserLabelByName(name);
+    const current = gl.getThreads(0, 500);
+    const have = {};
+    current.forEach(t => { have[t.getId()] = true; });
+    const toRemove = current.filter(t => !want[t.getId()]);
+    const toAdd = wantIds.filter(id => !have[id]).map(id => want[id]);
+    for (let i = 0; i < toRemove.length; i += 100) gl.removeFromThreads(toRemove.slice(i, i + 100));
+    for (let i = 0; i < toAdd.length; i += 100) gl.addToThreads(toAdd.slice(i, i + 100));
+  });
+
+  // Posteingang: mir zugewiesene Mails hineinlegen, abgegebene/geschlossene wieder herausnehmen
+  const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
+  const stillInboxed = [];
+  const teamAddrs = teamAddresses_();
+  Object.keys(inboxWanted).forEach(id => {
+    const t = inboxWanted[id];
+    if (inboxed.indexOf(id) >= 0) {
+      stillInboxed.push(id);
+      // Kunde hat auf eine archivierte, aber noch offene Mail geantwortet → zurück in den Posteingang
+      if (lastSync && !t.isInInbox() && t.getLastMessageDate().getTime() > lastSync) {
+        const msgs = t.getMessages();
+        if (!teamAddrs[emailOf_(msgs[msgs.length - 1].getFrom())]) { t.moveToInbox(); t.markUnread(); }
+      }
+      return;
+    }
+    if (!t.isInInbox()) {
+      t.moveToInbox();
+      t.markUnread();
+      stillInboxed.push(id);
+    }
+  });
+  inboxed.forEach(id => {
+    if (inboxWanted[id]) return;
+    const t = tryIt_(() => GmailApp.getThreadById(id));
+    if (t && t.isInInbox()) t.moveToArchive();
+  });
+  props.setProperty('ti_inboxed', JSON.stringify(stillInboxed));
+
+  report.assigned = Object.keys(wanted[LABEL_ASSIGNED]).length;
+}
+
+/**
+ * Kunde antwortet auf eine ausstehende oder geschlossene Mail → Status automatisch wieder „Neu“.
+ * Geprüft werden nur Unterhaltungen der Team-Postfächer, in denen seit dem letzten Abgleich
+ * etwas Neues angekommen ist – das hält den Abgleich schnell, egal wie groß das Archiv ist.
+ */
+function reopenOnCustomerReply_(me, mine, lastSync) {
+  const reopened = [];
+  if (!mine.length) return reopened;
+  const since = lastSync ? lastSync - 2 * 60 * 1000 : Date.now() - 24 * 3600 * 1000;
+  const query = '(' + mine.map(ib => inboxQuery_(ib.address)).join(' OR ') + ') newer_than:2d';
+  const fresh = GmailApp.search(query, 0, 100).filter(t => t.getLastMessageDate().getTime() > since);
+  if (!fresh.length) return reopened;
+
+  const doneByKey = {};
+  readTable_(SHEETS.assign).rows.forEach(r => { if (normStatus_(r.status) !== STATUS_NEW) doneByKey[String(r.key)] = r; });
+  if (!Object.keys(doneByKey).length) return reopened;
+  const teamAddrs = teamAddresses_();
+
+  fresh.forEach(t => {
+    const msgs = t.getMessages();
+    const key = messageKey_(msgs[0], t.getId());
+    const row = doneByKey[key];
+    if (!row) return;
+    const last = msgs[msgs.length - 1];
+    if (teamAddrs[emailOf_(last.getFrom())]) return; // Antwort aus dem Team zählt nicht
+    const doneAt = row.statusAt instanceof Date ? row.statusAt : (row.updatedAt instanceof Date ? row.updatedAt : null);
+    if (doneAt && last.getDate().getTime() <= doneAt.getTime()) return;
+
+    let changed = false;
+    withLock_(() => {
+      const table = readTable_(SHEETS.assign);
+      const live = table.rows.find(r => String(r.key) === key);
+      if (!live || normStatus_(live.status) === STATUS_NEW) return; // jemand anderes war schneller
+      const was = normStatus_(live.status);
+      live.status = STATUS_NEW;
+      live.statusAt = new Date();
+      live.updatedAt = new Date();
+      live.updatedBy = SYSTEM_AUTHOR;
+      table.sh.getRange(live._row, 1, 1, SHEETS.assign.headers.length).setValues([rowValues_(live)]);
+      appendNote_(key, SYSTEM_AUTHOR, 'Kunde hat geantwortet – Status von „' + STATUS_LABEL[was] + '“ automatisch auf „Neu“ gesetzt', 'system');
+      changed = true;
+    });
+    if (changed) reopened.push(String(row.subject || key));
+  });
+  return reopened;
+}
+
+/**
+ * Status-Änderungen (von wem auch immer) seit dem letzten Abgleich im eigenen Postfach umsetzen:
+ * - Neu:         als ungelesen markieren, wieder in den Team-Ordner
+ * - Ausstehend:  wieder in den Team-Ordner (falls sie geschlossen war)
+ * - Geschlossen: aus Posteingang und Team-Ordner nehmen
+ */
+function applyStatusChanges_(mine, lastSync) {
+  if (!lastSync) return 0; // beim allerersten Abgleich nichts nachholen
+  const changed = readTable_(SHEETS.assign).rows
+    .filter(r => r.statusAt instanceof Date && r.statusAt.getTime() >= lastSync)
+    .slice(0, 200);
+  let n = 0;
+  changed.forEach(r => {
+    const key = String(r.key);
+    const t = key.indexOf('thread:') === 0
+      ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
+      : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
+    if (!t) return; // liegt nicht in meinem Postfach
+    const ib = mine.find(i => i.address === String(r.inbox || ''));
+    const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+    const status = normStatus_(r.status);
+    if (status === STATUS_CLOSED) {
+      if (t.isInInbox()) t.moveToArchive();
+      if (teamLabel) teamLabel.removeFromThread(t);
+    } else {
+      if (teamLabel) teamLabel.addToThread(t);
+      if (status === STATUS_NEW) t.markUnread();
+    }
+    n++;
+  });
+  return n;
+}
+
+/** Lücke 2: Wer sieht sich die Mail gerade an, wer antwortet gerade? (geteilt über den Script-Cache) */
+function presence_(me, req) {
+  const key = String(req.key || '');
+  if (!key) return [];
+  const digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key)
+    .map(b => ('0' + (b & 0xff).toString(16)).slice(-2)).join('');
+  const ck = 'presence:' + digest;
+  const cache = CacheService.getScriptCache();
+  const lock = LockService.getScriptLock();
+  const locked = lock.tryLock(2000);
+  try {
+    const map = JSON.parse(cache.get(ck) || '{}');
+    const now = Date.now();
+    if (req.state === 'gone') delete map[me];
+    else map[me] = { s: req.state === 'replying' ? 'replying' : 'viewing', t: now, since: (map[me] && map[me].s === req.state && map[me].since) || now };
+    Object.keys(map).forEach(e => { if (now - map[e].t > PRESENCE_TTL_MS) delete map[e]; });
+    cache.put(ck, JSON.stringify(map), 300);
+    return Object.keys(map).filter(e => e !== me).map(e => ({ email: e, state: map[e].s, since: map[e].since }));
+  } finally {
+    if (locked) lock.releaseLock();
+  }
+}
+
+function messageKey_(msg, threadId) {
+  const id = String(msg.getHeader('Message-ID') || '').replace(/^\s*</, '').replace(/>\s*$/, '').trim();
+  return id || ('thread:' + threadId);
+}
+
+function emailOf_(from) {
+  const m = String(from || '').match(/<([^>]+)>/);
+  return (m ? m[1] : String(from || '')).trim().toLowerCase();
+}
+
+/** Alle Adressen, deren Mails als „aus dem Team“ gelten: Mitarbeiter und Team-Postfächer. */
+function teamAddresses_() {
+  const set = {};
+  readTeam_().forEach(t => { set[t.email] = true; });
+  readInboxes_().forEach(ib => { set[ib.address] = true; });
+  return set;
+}
+
+/** Merkt sich, dass die Person die Erweiterung benutzt (für die Willkommens-Mail). */
+function touchLastSeen_(me) {
+  const t = readTable_(SHEETS.team);
+  const row = t.rows.find(r => String(r.email).toLowerCase() === me);
+  const last = row && row.lastSeen instanceof Date ? row.lastSeen.getTime() : 0;
+  if (row && Date.now() - last > 3600 * 1000) {
+    t.sh.getRange(row._row, SHEETS.team.headers.indexOf('lastSeen') + 1).setValue(new Date());
+  }
+}
+
+/**
+ * Ist "Senden als <Team-Adresse>" eingerichtet? Falls nicht: liegt schon eine Bestätigungs-Mail
+ * von Google für diese Person bereit? Dann geben wir den Bestätigungslink an die Erweiterung.
+ */
+function sendAsStatus_(me, mine) {
+  if (!mine.length) return [];
+  const aliases = tryIt_(() => Gmail.Users.Settings.SendAs.list('me').sendAs) || [];
+  let confirmations = null;
+  return mine.map(ib => {
+    const a = aliases.find(x => String(x.sendAsEmail).toLowerCase() === ib.address);
+    const ok = !!a && (a.isPrimary || a.verificationStatus === 'accepted' || !a.verificationStatus);
+    const out = { address: ib.address, name: ib.name, ok: ok, pending: !!a && !ok, link: '', code: '' };
+    if (ok) return out;
+    if (confirmations === null) {
+      confirmations = tryIt_(() => GmailApp.search('from:(forwarding-noreply@google.com) newer_than:7d', 0, 20)) || [];
+    }
+    for (const t of confirmations) {
+      const body = tryIt_(() => t.getMessages().slice(-1)[0].getPlainBody()) || '';
+      const lower = body.toLowerCase();
+      // Die Mail geht an die ganze Gruppe – nur die eigene Anfrage verwenden
+      if (lower.indexOf(ib.address) < 0 || lower.indexOf(me) < 0) continue;
+      const link = body.match(/https:\/\/[^\s<>"]*\/vf-[^\s<>"]*/) || body.match(/https:\/\/mail[^\s<>"]*google\.com\/[^\s<>"]*(?:verif|confirm)[^\s<>"]*/i);
+      const code = body.match(/\b\d{9}\b/);
+      out.link = link ? link[0] : '';
+      out.code = code ? code[0] : '';
+      out.pending = true;
+      break;
+    }
+    return out;
+  });
+}
+
+// ---------------------------------------------------------------- Willkommens-Mail
+
+function config_() {
+  return { extensionUrl: PropertiesService.getScriptProperties().getProperty('extensionUrl') || '' };
+}
+
+function sendWelcome_(to, ib, me, webAppUrl) {
+  const row = readTable_(SHEETS.team).rows.find(r => String(r.email).toLowerCase() === to);
+  const name = (row && row.name) ? String(row.name).split(' ')[0] : '';
+  const isSetUp = !!(row && row.lastSeen);
+  const ext = config_().extensionUrl;
+  const folder = LABEL_PARENT + '/' + ib.name;
+
+  const lines = [];
+  lines.push('Hallo' + (name ? ' ' + name : '') + ',', '');
+  lines.push(displayName_(me) + ' hat dir Zugriff auf das Team-Postfach „' + ib.name + '“ (' + ib.address + ') gegeben.', '');
+
+  if (!isSetUp) {
+    lines.push('SO GEHT\'S LOS (einmalig, 1 Minute):', '');
+    lines.push('1. Öffne Gmail in Chrome.' + (ext
+      ? ' Falls dort unten rechts noch nichts von „Team-Inbox“ steht, installiere zuerst die Erweiterung: ' + ext
+      : ''));
+    lines.push('2. Unten rechts erscheint „Team-Inbox aktivieren“. Klicke darauf und dann bei Google auf „Zulassen“.');
+    lines.push('3. Fertig! Das Fenster schließt sich von selbst.', '');
+  }
+
+  lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen Mails an ' + ib.address + '.');
+  lines.push('Mails, die dir zugewiesen werden, landen außerdem in deinem Posteingang.', '');
+  lines.push('Damit deine Antworten an Kunden von ' + ib.address + ' kommen, zeigt dir die Team-Inbox in Gmail einen kurzen Hinweis zum Einrichten – einfach den Schritten dort folgen.', '');
+
+  lines.push('SO ARBEITEN WIR DAMIT', '');
+  lines.push('- Rechts neben jeder Mail siehst du die Team-Inbox-Leiste (auf- und zuklappbar).');
+  lines.push('- „Zugewiesen an“: Mail an dich, an jemand anderen oder an niemanden geben – beim Weitergeben kurz dazuschreiben, warum.');
+  lines.push('- Status setzen: „Neu“ (noch nicht bearbeitet), „Ausstehend“ (wir warten auf eine Info) oder „Geschlossen“ (fertig – verschwindet aus dem Posteingang).');
+  lines.push('- Tags setzen und interne Notizen schreiben (sieht nur das Team).', '');
+  lines.push('Viele Grüße', displayName_(me));
+
+  MailApp.sendEmail({
+    to: to,
+    subject: 'Du hast jetzt Zugriff auf das Team-Postfach „' + ib.name + '“',
+    name: displayName_(me) + ' (Team-Inbox)',
+    body: lines.join('\n'),
+  });
+}
+
+function inboxQuery_(address) {
+  return 'list:(' + address + ') OR to:(' + address + ') OR cc:(' + address + ')';
+}
+
+// ---------------------------------------------------------------- Admin: Team-Postfächer
+
+function isAdmin_(me) {
+  const cache = CacheService.getUserCache();
+  const hit = cache.get('isAdmin');
+  if (hit) return hit === '1';
+  let admin = false;
+  try { admin = !!AdminDirectory.Users.get(me, { fields: 'isAdmin' }).isAdmin; } catch (e) { admin = false; }
+  cache.put('isAdmin', admin ? '1' : '0', 600);
+  return admin;
+}
+
+function requireAdmin_(me) {
+  if (!isAdmin_(me)) throw new Error('Das dürfen nur Workspace-Administratoren.');
+}
+
+/** Lädt alle Nutzer der Domain (= Team) und den aktuellen Stand der Postfächer. */
+function adminLoad_() {
+  const team = [];
+  let pageToken;
+  do {
+    const res = AdminDirectory.Users.list({ customer: 'my_customer', maxResults: 200, orderBy: 'email', pageToken: pageToken });
+    (res.users || []).forEach(u => {
+      if (!u.suspended && !u.archived) team.push({ email: u.primaryEmail.toLowerCase(), name: (u.name && u.name.fullName) || '' });
+    });
+    pageToken = res.nextPageToken;
+  } while (pageToken);
+
+  // Team-Blatt aktualisieren, damit alle (auch Nicht-Admins) die Liste sehen
+  withLock_(() => {
+    const sh = sheet_(SHEETS.team);
+    const old = {};
+    readTable_(SHEETS.team).rows.forEach(r => { old[String(r.email).toLowerCase()] = r; });
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 3).clearContent();
+    if (team.length) {
+      sh.getRange(2, 1, team.length, 3).setValues(team.map(t => {
+        const o = old[t.email] || {};
+        return [t.email, safe_(o.name || t.name), o.lastSeen || ''];
+      }));
+    }
+  });
+
+  const teamEmails = team.map(t => t.email);
+  const warnings = [];
+  shareSheetWithTeam_(teamEmails, warnings);
+  const inboxes = readInboxes_().map(ib => {
+    const kind = addressKind_(ib.address);
+    let members = ib.members;
+    let others = [];
+    if (kind.type === 'group') {
+      const live = groupMembers_(ib.address);
+      members = live.filter(m => teamEmails.indexOf(m) >= 0);
+      others = live.filter(m => teamEmails.indexOf(m) < 0);
+    }
+    return { address: ib.address, name: ib.name, skipInbox: ib.skipInbox, members: members, otherMembers: others, kind: kind };
+  });
+
+  const seen = {};
+  readTable_(SHEETS.team).rows.forEach(r => { if (r.lastSeen) seen[String(r.email).toLowerCase()] = true; });
+  return {
+    team: readTeam_().map(t => Object.assign(t, { setUp: !!seen[t.email] })),
+    inboxes: inboxes,
+    domain: Session.getActiveUser().getEmail().split('@')[1],
+    config: config_(),
+    sheetWarnings: warnings,
+  };
+}
+
+function adminSaveInbox_(req, me) {
+  const address = String(req.address || '').trim().toLowerCase();
+  const name = String(req.name || '').trim().replace(/[\/\\]/g, '-');
+  const domain = me.split('@')[1];
+  if (!/^[^@\s]+@[^@\s]+$/.test(address)) throw new Error('Bitte eine gültige E-Mail-Adresse eingeben.');
+  if (address.split('@')[1] !== domain) throw new Error('Die Adresse muss auf @' + domain + ' enden.');
+  if (!name) throw new Error('Bitte einen Namen für den Ordner eingeben.');
+
+  const team = readTeam_().map(t => t.email);
+  const wanted = (req.members || []).map(m => String(m).toLowerCase()).filter(m => team.indexOf(m) >= 0);
+  const warnings = [];
+
+  let kind = addressKind_(address);
+  if (kind.type === 'user') {
+    throw new Error(address + ' ist ein eigenes Benutzerkonto. Siehe Anleitung, Abschnitt „info@ ist ein Benutzerkonto“.');
+  }
+  if (kind.type === 'alias') {
+    throw new Error(address + ' ist ein Alias von ' + kind.of + '. Entferne den Alias in der Admin-Konsole (Nutzer ' + kind.of + ' → Alternative E-Mail-Adressen) und speichere dann erneut.');
+  }
+  if (kind.type === 'none') {
+    AdminDirectory.Groups.insert({ email: address, name: name, description: 'Team-Postfach (Team-Inbox)' });
+    Utilities.sleep(2000);
+    configureGroup_(address);
+    warnings.push('Gruppe ' + address + ' wurde neu angelegt. Es kann einige Minuten dauern, bis Mails ankommen.');
+  } else if (kind.type === 'group') {
+    const s = tryIt_(() => AdminGroupsSettings.Groups.get(address));
+    if (s && s.whoCanPostMessage !== 'ANYONE_CAN_POST') {
+      warnings.push('Achtung: In dieser Gruppe dürfen externe Absender keine Mails schicken (' + s.whoCanPostMessage + '). ' +
+        'Kunden-Mails kommen dann nicht an. Ändern unter groups.google.com → Gruppe → Einstellungen → „Wer kann posten“: „Jeder im Web“.');
+    }
+  }
+
+  // Mitglieder abgleichen – nur Team-Mitglieder werden verwaltet, andere bleiben unberührt
+  const current = groupMembers_(address);
+  const previousInSheet = (readInboxes_().find(i => i.address === address) || { members: [] }).members;
+  const added = [];
+  wanted.filter(m => current.indexOf(m) < 0).forEach(m => {
+    tryIt_(() => { AdminDirectory.Members.insert({ email: m, role: 'MEMBER' }, address); added.push(m); },
+      e => warnings.push(m + ': ' + e.message));
+  });
+  // Auch wer schon in der Gruppe war, aber neu in der Team-Inbox ist, bekommt die Anleitung
+  wanted.filter(m => current.indexOf(m) >= 0 && previousInSheet.indexOf(m) < 0).forEach(m => added.push(m));
+  current.filter(m => team.indexOf(m) >= 0 && wanted.indexOf(m) < 0).forEach(m => {
+    tryIt_(() => AdminDirectory.Members.remove(address, m), e => warnings.push(m + ' konnte nicht entfernt werden: ' + e.message));
+  });
+
+  withLock_(() => {
+    const t = readTable_(SHEETS.inboxes);
+    const existing = t.rows.find(r => String(r.address).toLowerCase() === address);
+    const values = [address, safe_(name), '|' + wanted.join('|') + '|', req.skipInbox ? 'ja' : 'nein', new Date()];
+    if (existing) t.sh.getRange(existing._row, 1, 1, values.length).setValues([values]);
+    else t.sh.appendRow(values);
+  });
+
+  const welcomed = [];
+  if (req.sendWelcome) {
+    const ib = readInboxes_().find(i => i.address === address);
+    added.filter(m => m !== me).forEach(m => {
+      tryIt_(() => { sendWelcome_(m, ib, me, req.webAppUrl); welcomed.push(m); },
+        e => warnings.push('Anleitung an ' + m + ' nicht gesendet: ' + e.message));
+    });
+  }
+
+  return { warnings: warnings, welcomed: welcomed, data: adminLoad_() };
+}
+
+function adminRemoveInbox_(req) {
+  const address = String(req.address || '').trim().toLowerCase();
+  withLock_(() => {
+    const t = readTable_(SHEETS.inboxes);
+    const row = t.rows.find(r => String(r.address).toLowerCase() === address);
+    if (row) t.sh.deleteRow(row._row);
+  });
+  return { data: adminLoad_() };
+}
+
+function configureGroup_(address) {
+  tryIt_(() => AdminGroupsSettings.Groups.patch({
+    whoCanPostMessage: 'ANYONE_CAN_POST',     // Kunden dürfen schreiben
+    messageModerationLevel: 'MODERATE_NONE',
+    spamModerationLevel: 'ALLOW',             // Spam nicht in der Gruppe festhalten, Gmail filtert selbst
+    whoCanViewGroup: 'ALL_MEMBERS_CAN_VIEW',
+    whoCanJoin: 'INVITED_CAN_JOIN',
+    allowExternalMembers: 'false',
+    includeInGlobalAddressList: 'true',
+    isArchived: 'true',
+    replyTo: 'REPLY_TO_IGNORE',
+  }, address), e => console.warn('Gruppeneinstellungen: ' + e.message));
+}
+
+/** Was steckt hinter der Adresse? group | user | alias | none */
+function addressKind_(address) {
+  const g = tryIt_(() => AdminDirectory.Groups.get(address));
+  if (g && g.email) return { type: 'group' };
+  const u = tryIt_(() => AdminDirectory.Users.get(address, { fields: 'primaryEmail' }));
+  if (u && u.primaryEmail) {
+    return u.primaryEmail.toLowerCase() === address ? { type: 'user' } : { type: 'alias', of: u.primaryEmail.toLowerCase() };
+  }
+  return { type: 'none' };
+}
+
+function groupMembers_(address) {
+  const out = [];
+  let pageToken;
+  do {
+    const res = tryIt_(() => AdminDirectory.Members.list(address, { maxResults: 200, pageToken: pageToken })) || {};
+    (res.members || []).forEach(m => { if (m.email) out.push(m.email.toLowerCase()); });
+    pageToken = res.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+
+// ---------------------------------------------------------------- Tabelle
+
+function ss_() {
+  const id = SPREADSHEET_ID || PropertiesService.getScriptProperties().getProperty('spreadsheetId');
+  if (!id) throw new Error('Die Team-Inbox ist noch nicht eingerichtet: Bitte im Apps-Script-Editor einmal "setup" ausführen.');
+  return SpreadsheetApp.openById(id);
+}
+
+/** Alle im Team brauchen Bearbeitungsrechte an der Tabelle – das erledigen wir automatisch. */
+function shareSheetWithTeam_(emails, warnings) {
+  tryIt_(() => {
+    const ss = ss_();
+    const have = {};
+    ss.getEditors().forEach(u => { have[String(u.getEmail()).toLowerCase()] = true; });
+    have[String(ss.getOwner() ? ss.getOwner().getEmail() : '').toLowerCase()] = true;
+    const missing = emails.filter(e => !have[e]);
+    if (missing.length) ss.addEditors(missing);
+  }, e => warnings.push('Tabelle konnte nicht automatisch freigegeben werden (' + e.message + '). Bitte „Team-Inbox Daten“ in Google Drive für das Team freigeben.'));
+}
+
+function sheet_(def) {
+  const ss = ss_();
+  let sh = ss.getSheetByName(def.name);
+  if (!sh) {
+    sh = ss.insertSheet(def.name);
+    sh.appendRow(def.headers);
+    sh.setFrozenRows(1);
+  } else if (sh.getLastColumn() < def.headers.length) {
+    // Neue Spalten aus einer neueren Version ergänzen
+    sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]);
+  }
+  return sh;
+}
+
+function readTable_(def) {
+  const sh = sheet_(def);
+  const last = sh.getLastRow();
+  if (last < 2) return { sh: sh, rows: [] };
+  const values = sh.getRange(2, 1, last - 1, def.headers.length).getValues();
+  const rows = [];
+  values.forEach((v, i) => {
+    if (v.every(c => c === '')) return;
+    const o = { _row: i + 2 };
+    def.headers.forEach((h, j) => { o[h] = v[j]; });
+    rows.push(o);
+  });
+  return { sh: sh, rows: rows };
+}
+
+function readTeam_() {
+  return readTable_(SHEETS.team).rows
+    .filter(r => String(r.email).indexOf('@') > 0)
+    .map(r => ({ email: String(r.email).trim().toLowerCase(), name: String(r.name || '').trim() }));
+}
+
+function readInboxes_() {
+  return readTable_(SHEETS.inboxes).rows
+    .filter(r => String(r.address).indexOf('@') > 0)
+    .map(r => ({
+      address: String(r.address).trim().toLowerCase(),
+      name: String(r.name || '').trim() || String(r.address).split('@')[0],
+      members: String(r.members || '').split('|').filter(Boolean).map(m => m.toLowerCase()),
+      skipInbox: r.skipInbox === true || String(r.skipInbox).toLowerCase() === 'ja',
+    }));
+}
+
+function toRecord_(row, notes) {
+  const rec = {
+    key: String(row.key),
+    subject: String(row.subject || ''),
+    from: String(row.from || ''),
+    assignee: String(row.assignee || ''),
+    status: normStatus_(row.status),
+    statusAt: iso_(row.statusAt),
+    inbox: String(row.inbox || ''),
+    tags: splitList_(row.tags),
+    threadIds: String(row.threadIds || '').split('|').filter(Boolean),
+    createdAt: iso_(row.createdAt),
+    updatedAt: iso_(row.updatedAt),
+    updatedBy: String(row.updatedBy || ''),
+  };
+  if (notes) rec.notes = notes;
+  return rec;
+}
+
+// ---------------------------------------------------------------- Helfer
+
+function withLock_(fn) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try { return fn(); } finally { lock.releaseLock(); }
+}
+
+function tryIt_(fn, onError) {
+  try { return fn(); } catch (e) { if (onError) onError(e); return null; }
+}
+
+function hasThreadId_(row, id) {
+  return String(row.threadIds || '').indexOf('|' + id + '|') >= 0;
+}
+
+function addThreadId_(row, id) {
+  let s = String(row.threadIds || '') || '|';
+  if (s.indexOf('|' + id + '|') < 0) s += id + '|';
+  row.threadIds = s;
+}
+
+/** Verhindert, dass Texte wie "=..." als Formel in der Tabelle landen. */
+function safe_(v) {
+  const s = v == null ? '' : String(v);
+  return /^[=+\-@]/.test(s) ? "'" + s : s;
+}
+
+function iso_(v) {
+  if (v instanceof Date) return v.toISOString();
+  return v ? String(v) : '';
+}
+
+function escapeHtml_(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}

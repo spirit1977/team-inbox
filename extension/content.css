@@ -1,0 +1,210 @@
+/* Team-Inbox – angelehnt an Gmails eigenes Design (Material 3) */
+
+:root {
+  --ti-bg: #ffffff;
+  --ti-surface: #f6f8fc;
+  --ti-text: #1f1f1f;
+  --ti-muted: #5e5e5e;
+  --ti-line: #e3e3e3;
+  --ti-outline: #747775;
+  --ti-blue: #0b57d0;
+  --ti-blue-soft: #d3e3fd;
+  --ti-chip: #e9eef6;
+  --ti-green: #146c2e;
+  --ti-green-soft: #c4eed0;
+  --ti-red: #b3261e;
+  --ti-font: "Google Sans", "Google Sans Text", Roboto, Arial, sans-serif;
+}
+/* Dunkles Gmail-Design (wird per Skript anhand von Gmails Hintergrund erkannt) */
+:root.ti-dark {
+  --ti-bg: #1f1f1f; --ti-surface: #2d2f31; --ti-text: #e3e3e3; --ti-muted: #a8abaf; --ti-line: #3c4043;
+  --ti-outline: #8e918f; --ti-blue: #a8c7fa; --ti-blue-soft: #0842a0; --ti-chip: #303134;
+  --ti-green: #6dd58c; --ti-green-soft: #0f5223; --ti-red: #f2b8b5;
+}
+
+/* ------------------------------------------------ Seitenleiste */
+#ti-sidebar {
+  position: fixed; bottom: 16px; z-index: 990;
+  display: flex; flex-direction: column;
+  background: var(--ti-bg); color: var(--ti-text);
+  border-radius: 16px; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15);
+  font: 14px/20px var(--ti-font); overflow: hidden;
+}
+#ti-sidebar[hidden], #ti-tab[hidden] { display: none !important; }
+#ti-sidebar .ti-sb-head {
+  display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 16px;
+  border-bottom: 1px solid var(--ti-line); flex: none;
+}
+#ti-sidebar .ti-sb-title { font-size: 16px; font-weight: 500; }
+#ti-sidebar .ti-sb-inbox { flex: 1; min-width: 0; }
+#ti-sidebar .ti-sb-body { flex: 1; overflow-y: auto; padding: 4px 0 8px; }
+
+#ti-sidebar .ti-sec { padding: 12px 16px; border-bottom: 1px solid var(--ti-line); }
+#ti-sidebar .ti-sec:last-child { border-bottom: 0; }
+#ti-sidebar .ti-sec-title { font-size: 12px; font-weight: 500; color: var(--ti-muted); letter-spacing: .1px; margin-bottom: 8px; }
+#ti-sidebar p { margin: 0 0 10px; }
+#ti-sidebar .ti-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+#ti-sidebar .ti-row-end { justify-content: flex-end; }
+#ti-sidebar .ti-hint { margin-right: auto; }
+
+#ti-sidebar select, #ti-sidebar input[type=text], #ti-sidebar textarea {
+  width: 100%; box-sizing: border-box; font: 14px/20px var(--ti-font); color: var(--ti-text);
+  background: var(--ti-bg); border: 1px solid var(--ti-outline); border-radius: 8px; padding: 7px 10px;
+}
+#ti-sidebar select { cursor: pointer; }
+#ti-sidebar select:focus, #ti-sidebar input:focus, #ti-sidebar textarea:focus { outline: 2px solid var(--ti-blue); outline-offset: -1px; border-color: transparent; }
+#ti-sidebar textarea { resize: vertical; min-height: 40px; }
+
+/* Buttons wie in Gmail: Pillenform */
+#ti-sidebar .ti-btn {
+  font: 500 14px/20px var(--ti-font); padding: 6px 16px; border-radius: 18px; cursor: pointer;
+  border: 1px solid var(--ti-outline); background: transparent; color: var(--ti-blue);
+}
+#ti-sidebar .ti-btn:hover:not([disabled]) { background: rgba(11,87,208,.08); }
+#ti-sidebar .ti-btn[disabled] { opacity: .5; cursor: default; }
+#ti-sidebar .ti-primary { background: var(--ti-blue); border-color: var(--ti-blue); color: var(--ti-bg); }
+#ti-sidebar .ti-primary:hover:not([disabled]) { background: var(--ti-blue); box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+#ti-sidebar .ti-text { border-color: transparent; padding: 6px 10px; }
+#ti-sidebar .ti-done { background: var(--ti-green-soft); border-color: transparent; color: var(--ti-green); }
+#ti-sidebar .ti-btn-sm { font-size: 12px; padding: 0 10px; line-height: 22px; border-radius: 8px; }
+#ti-sidebar .ti-icon-btn {
+  border: 0; background: none; color: var(--ti-muted); width: 32px; height: 32px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+#ti-sidebar .ti-icon-btn:hover { background: rgba(68,71,70,.08); }
+
+#ti-sidebar .ti-muted { color: var(--ti-muted); font-size: 12px; }
+#ti-sidebar .ti-error { color: var(--ti-red); }
+#ti-sidebar .ti-inbox {
+  display: inline-block; background: var(--ti-blue-soft); color: var(--ti-blue); border-radius: 8px;
+  padding: 0 8px; font-size: 12px; line-height: 20px; font-weight: 500;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle;
+}
+
+/* Weitergeben */
+#ti-sidebar .ti-pending { margin-top: 10px; padding: 10px; background: var(--ti-surface); border-radius: 12px; }
+#ti-sidebar .ti-pending input { margin-top: 8px; }
+
+/* Tags */
+#ti-sidebar .ti-tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+#ti-sidebar .ti-tagpicker { margin-top: 10px; }
+#ti-sidebar .ti-tagpicker .ti-row { flex-wrap: nowrap; margin-top: 0; }
+#ti-sidebar .ti-tag-suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
+
+/* Notizen & Verlauf */
+#ti-sidebar .ti-notes { display: flex; flex-direction: column; gap: 10px; }
+#ti-sidebar .ti-note { background: var(--ti-surface); border-radius: 12px; padding: 8px 10px; }
+#ti-sidebar .ti-note-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 2px; font-size: 13px; }
+#ti-sidebar .ti-note-meta .ti-muted { margin-left: auto; }
+#ti-sidebar .ti-note-text { white-space: pre-wrap; word-break: break-word; }
+#ti-sidebar .ti-sys { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; line-height: 16px; color: var(--ti-muted); padding: 0 2px; }
+#ti-sidebar .ti-sys b { color: var(--ti-text); font-weight: 500; }
+#ti-sidebar .ti-add { margin-top: 12px; }
+
+/* Aufklapp-Reiter am rechten Rand (wenn eingeklappt) */
+#ti-tab {
+  position: fixed; z-index: 990; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 4px; border: 0; border-radius: 12px 0 0 12px; cursor: pointer;
+  background: var(--ti-bg); color: var(--ti-blue); font: 500 11px var(--ti-font);
+  box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+}
+#ti-tab span { writing-mode: vertical-rl; transform: rotate(180deg); }
+#ti-tab:hover { background: var(--ti-surface); }
+
+/* ------------------------------------------------ Chip neben dem Betreff */
+#ti-chip {
+  display: inline-flex; align-items: center; gap: 4px; vertical-align: middle;
+  margin: 0 0 0 10px; padding: 0 8px; height: 22px; border-radius: 6px;
+  background: var(--ti-chip); color: var(--ti-text); cursor: pointer; user-select: none;
+  font: 500 12px/22px var(--ti-font); white-space: nowrap;
+}
+#ti-chip:hover { filter: brightness(.96); }
+#ti-chip.ti-chip-open { outline: 1px solid var(--ti-blue); outline-offset: -1px; }
+#ti-chip .ti-chip-sep { color: var(--ti-muted); margin: 0 2px; }
+#ti-chip .ti-chip-muted { color: var(--ti-muted); }
+#ti-chip .ti-chip-done { color: var(--ti-green); }
+#ti-chip .ti-chip-cta { color: var(--ti-blue); }
+
+/* ------------------------------------------------ Avatare */
+.ti-avatar {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 24px; height: 24px; border-radius: 50%; color: #fff; font: 500 10px var(--ti-font);
+}
+.ti-avatar-sm { width: 20px; height: 20px; font-size: 9px; }
+.ti-avatar-xs { width: 16px; height: 16px; font-size: 8px; }
+.ti-avatar-done { opacity: .45; }
+
+/* ------------------------------------------------ Tags (überall) */
+.ti-tag {
+  display: inline-flex; align-items: center; gap: 2px; border: 1px solid; border-radius: 8px;
+  padding: 0 8px; font: 500 12px/20px var(--ti-font); white-space: nowrap;
+}
+button.ti-tag { cursor: pointer; }
+button.ti-tag:hover { filter: brightness(0.95); }
+.ti-tag-x { border: 0; background: none; color: inherit; cursor: pointer; font-size: 14px; line-height: 1; padding: 0 0 0 3px; opacity: .65; }
+.ti-tag-x:hover { opacity: 1; }
+.ti-tag-new { background: transparent; color: var(--ti-blue); border: 1px dashed var(--ti-blue); }
+.ti-tag-xs { font-size: 10px; line-height: 14px; padding: 0 5px; border-radius: 4px; margin-left: 2px; }
+
+/* ------------------------------------------------ Markierung in der Posteingangsliste */
+.ti-badge { display: inline-flex; align-items: center; gap: 3px; margin-right: 6px; vertical-align: middle; }
+.ti-badge .ti-avatar { width: 18px; height: 18px; font-size: 8px; }
+.ti-badge .ti-check { color: #146c2e; font-weight: 700; font-size: 12px; }
+.ti-badge .ti-notecount { color: #5e5e5e; font-size: 11px; }
+
+/* ------------------------------------------------ Hinweis-Karten unten rechts (Aktivierung, „Senden als“) */
+#ti-cards {
+  position: fixed; right: 24px; bottom: 24px; z-index: 2147483000;
+  display: flex; flex-direction: column; gap: 12px; width: 360px; max-width: calc(100vw - 32px);
+}
+.ti-card {
+  background: var(--ti-bg); color: var(--ti-text); border-radius: 16px; padding: 16px 18px;
+  box-shadow: 0 1px 3px rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15);
+  font: 14px/20px var(--ti-font);
+}
+.ti-card p { margin: 6px 0; }
+.ti-card ol { margin: 6px 0; padding-left: 18px; }
+.ti-card li { margin-bottom: 6px; }
+.ti-card code { background: var(--ti-surface); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+.ti-card-title { font-weight: 500; font-size: 16px; margin-bottom: 4px; }
+.ti-card-wait { background: var(--ti-blue-soft); color: var(--ti-blue); border-radius: 8px; padding: 8px 10px; }
+.ti-card-actions { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.ti-card .ti-error { color: var(--ti-red); }
+.ti-card .ti-btn {
+  font: 500 14px/20px var(--ti-font); padding: 8px 20px; border-radius: 20px; cursor: pointer;
+  border: 1px solid var(--ti-outline); background: transparent; color: var(--ti-blue); text-decoration: none; display: inline-block;
+}
+.ti-card .ti-primary { background: var(--ti-blue); border-color: var(--ti-blue); color: var(--ti-bg); }
+.ti-card .ti-link { border-color: transparent; color: var(--ti-blue); padding: 8px 12px; }
+.ti-copy { font: 500 11px var(--ti-font); border: 1px solid var(--ti-line); background: transparent; border-radius: 6px; padding: 1px 6px; cursor: pointer; color: var(--ti-blue); }
+
+/* ------------------------------------------------ Wer ist gerade in dieser Mail? */
+#ti-sidebar .ti-sb-presence { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--ti-line); display: flex; flex-direction: column; gap: 6px; }
+#ti-sidebar .ti-sb-presence[hidden] { display: none; }
+#ti-sidebar .ti-presence { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ti-muted); }
+#ti-sidebar .ti-presence-warn { color: #8c4a00; background: #ffefc9; border-radius: 8px; padding: 6px 8px; font-size: 13px; }
+:root.ti-dark #ti-sidebar .ti-presence-warn { color: #ffdea6; background: #5c3b00; }
+#ti-chip .ti-chip-warn { color: #8c4a00; }
+:root.ti-dark #ti-chip .ti-chip-warn { color: #ffdea6; }
+.ti-card-warn { border-top: 4px solid #f9ab00; }
+
+/* ------------------------------------------------ Status: Neu / Ausstehend / Geschlossen */
+#ti-sidebar .ti-seg { display: flex; border: 1px solid var(--ti-outline); border-radius: 18px; overflow: hidden; }
+#ti-sidebar .ti-seg-btn {
+  flex: 1; border: 0; border-right: 1px solid var(--ti-outline); background: transparent; color: var(--ti-text);
+  font: 500 13px/20px var(--ti-font); padding: 6px 4px; cursor: pointer; white-space: nowrap;
+}
+#ti-sidebar .ti-seg-btn:last-child { border-right: 0; }
+#ti-sidebar .ti-seg-btn:hover:not([disabled]):not(.ti-seg-on) { background: rgba(68,71,70,.08); }
+#ti-sidebar .ti-seg-btn[disabled] { cursor: default; }
+#ti-sidebar .ti-seg-on.ti-st-neu { background: #d3e3fd; color: #0842a0; }
+#ti-sidebar .ti-seg-on.ti-st-ausstehend { background: #ffefc9; color: #6d3a00; }
+#ti-sidebar .ti-seg-on.ti-st-geschlossen { background: #c4eed0; color: #0a3818; }
+#ti-sidebar .ti-seg-hint { margin-top: 6px; }
+#ti-chip .ti-chip-status.ti-st-neu { color: #0b57d0; }
+#ti-chip .ti-chip-status.ti-st-ausstehend { color: #8c4a00; }
+#ti-chip .ti-chip-status.ti-st-geschlossen { color: #146c2e; }
+:root.ti-dark #ti-chip .ti-chip-status.ti-st-neu { color: #a8c7fa; }
+:root.ti-dark #ti-chip .ti-chip-status.ti-st-ausstehend { color: #ffdea6; }
+:root.ti-dark #ti-chip .ti-chip-status.ti-st-geschlossen { color: #6dd58c; }
+.ti-badge .ti-pend { color: #8c4a00; font-size: 12px; font-weight: 700; }

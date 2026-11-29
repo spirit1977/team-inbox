@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "webAppUrl": {
+      "title": "Web-App-URL der Team-Inbox",
+      "description": "URL der Apps-Script-Web-App (endet auf /exec).",
+      "type": "string"
+    }
+  }
+}

@@ -1,0 +1,140 @@
+name: Live schalten
+
+# Bei jeder Änderung auf main:
+#  1. Script (apps-script/) geändert → über den Updater automatisch live schalten
+#  2. Erweiterung (extension/) geändert → Team-Paket bauen (zum Herunterladen hier bei GitHub)
+#     und – sobald eingerichtet – automatisch im Chrome Web Store veröffentlichen
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      everything:
+        description: "Alles neu ausrollen (Script und Erweiterung)"
+        type: boolean
+        default: true
+
+concurrency:
+  group: live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      script: ${{ steps.diff.outputs.script }}
+      extension: ${{ steps.diff.outputs.extension }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+          MANUAL: ${{ github.event_name == 'workflow_dispatch' }}
+        run: |
+          if [ "$MANUAL" = "true" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE" 2>/dev/null; then
+            echo "script=true" >> "$GITHUB_OUTPUT"
+            echo "extension=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(git diff --name-only "$BEFORE" "$GITHUB_SHA")"
+          echo "$files"
+          echo "script=$(echo "$files" | grep -q '^apps-script/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "extension=$(echo "$files" | grep -q '^extension/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  script:
+    needs: changes
+    if: needs.changes.outputs.script == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Script live schalten
+        env:
+          UPDATER_URL: ${{ secrets.UPDATER_URL }}
+          UPDATER_SECRET: ${{ secrets.UPDATER_SECRET }}
+          DESCRIPTION: ${{ github.event.head_commit.message || 'Manuell ausgerollt' }}
+        run: |
+          if [ -z "$UPDATER_URL" ] || [ -z "$UPDATER_SECRET" ]; then
+            echo "::warning::UPDATER_URL / UPDATER_SECRET fehlen noch – Script wurde nicht automatisch live geschaltet (siehe UPDATES.md)."
+            exit 0
+          fi
+          python3 - > payload.json <<'PY'
+          import json, os
+          desc = (os.environ.get("DESCRIPTION") or "").splitlines()[0][:200] + " (" + os.environ["GITHUB_SHA"][:7] + ")"
+          print(json.dumps({
+              "secret": os.environ["UPDATER_SECRET"],
+              "description": desc,
+              "files": [
+                  {"name": "Code", "type": "SERVER_JS", "source": open("apps-script/Code.gs", encoding="utf-8").read()},
+                  {"name": "appsscript", "type": "JSON", "source": open("apps-script/appsscript.json", encoding="utf-8").read()},
+              ],
+          }))
+          PY
+          response="$(curl -sS -L --max-time 120 -H 'Content-Type: application/json' --data @payload.json "$UPDATER_URL")"
+          rm -f payload.json
+          echo "$response" | python3 -c '
+          import json, sys
+          raw = sys.stdin.read()
+          try:
+              r = json.loads(raw)
+          except Exception:
+              print("::error::Der Updater hat keine gültige Antwort geschickt. Ist er als Web-App mit Zugriff „Jeder“ bereitgestellt?")
+              print(raw[:500]); sys.exit(1)
+          if not r.get("ok"):
+              print("::error::Updater meldet: " + str(r.get("error"))); sys.exit(1)
+          print("✅ Script ist live (Version %s)." % r.get("version"))
+          '
+
+  extension:
+    needs: changes
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Team-Paket bauen
+        env:
+          WEB_APP_URL: ${{ vars.WEB_APP_URL }}
+        run: |
+          if [ -z "$WEB_APP_URL" ]; then
+            echo "::error::Die Variable WEB_APP_URL fehlt noch (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+          bash scripts/build-package.sh "$WEB_APP_URL" "${{ github.run_number }}" dist/team-inbox-fuer-chrome-web-store.zip
+      - name: Team-Paket zum Herunterladen bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: team-inbox-paket
+          path: dist/team-inbox-fuer-chrome-web-store.zip
+          retention-days: 30
+      - name: Im Chrome Web Store veröffentlichen
+        env:
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_CLIENT_ID: ${{ secrets.CWS_CLIENT_ID }}
+          CWS_CLIENT_SECRET: ${{ secrets.CWS_CLIENT_SECRET }}
+          CWS_REFRESH_TOKEN: ${{ secrets.CWS_REFRESH_TOKEN }}
+        run: |
+          if [ -z "$CWS_EXTENSION_ID" ] || [ -z "$CWS_REFRESH_TOKEN" ]; then
+            echo "::notice::Chrome-Web-Store-Zugang noch nicht eingerichtet – das Team-Paket liegt oben unter „Artifacts“ zum Herunterladen."
+            exit 0
+          fi
+          token="$(curl -sS https://oauth2.googleapis.com/token \
+            --data-urlencode "client_id=$CWS_CLIENT_ID" \
+            --data-urlencode "client_secret=$CWS_CLIENT_SECRET" \
+            --data-urlencode "refresh_token=$CWS_REFRESH_TOKEN" \
+            --data-urlencode "grant_type=refresh_token" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))')"
+          if [ -z "$token" ]; then echo "::error::Anmeldung beim Chrome Web Store fehlgeschlagen (Zugangsdaten prüfen)."; exit 1; fi
+          echo "Hochladen …"
+          curl -sS -f -X PUT -H "Authorization: Bearer $token" -H "x-goog-api-version: 2" \
+            -T dist/team-inbox-fuer-chrome-web-store.zip \
+            "https://www.googleapis.com/upload/chromewebstore/v1.1/items/$CWS_EXTENSION_ID" | tee upload.json
+          python3 -c 'import json,sys; r=json.load(open("upload.json")); sys.exit(0 if r.get("uploadState") in ("SUCCESS","IN_PROGRESS") else 1)' \
+            || { echo "::error::Upload abgelehnt (siehe oben)."; exit 1; }
+          echo "Veröffentlichen …"
+          curl -sS -f -X POST -H "Authorization: Bearer $token" -H "x-goog-api-version: 2" -H "Content-Length: 0" \
+            "https://www.googleapis.com/chromewebstore/v1.1/items/$CWS_EXTENSION_ID/publish"
+          echo
+          echo "✅ An den Chrome Web Store übergeben. Nach Googles Prüfung verteilt Chrome das Update automatisch."

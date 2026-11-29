@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <title>Team-Inbox</title>
+  <style>
+    [hidden] { display: none !important; }
+    body { font: 14px/1.5 system-ui, Roboto, Arial, sans-serif; color: #202124; background: #f8f9fa; margin: 0; }
+    main { max-width: 760px; margin: 32px auto; padding: 0 16px; }
+    section { background: #fff; border: 1px solid #e0e0e0; border-radius: 12px; padding: 22px 26px; margin-bottom: 20px; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    h2 { font-size: 17px; margin: 0 0 4px; }
+    p { color: #5f6368; margin: 4px 0 0; }
+    label.f { display: block; font-weight: 600; margin: 16px 0 6px; }
+    input[type=url], input[type=text], input[type=email] { width: 100%; box-sizing: border-box; padding: 8px 10px; font: inherit; border: 1px solid #c8c8c8; border-radius: 8px; }
+    .row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; align-items: center; }
+    button { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #c8c8c8; background: #fff; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    button.primary { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+    button.danger { color: #c5221f; }
+    .msg { margin-top: 14px; padding: 10px 12px; border-radius: 8px; display: none; white-space: pre-wrap; }
+    .msg.ok { display: block; background: #e6f4ea; color: #137333; }
+    .msg.err { display: block; background: #fce8e6; color: #c5221f; }
+    .msg.warn { display: block; background: #fef7e0; color: #8a5a00; }
+    ol { padding-left: 20px; color: #3c4043; }
+    ol.steps li { margin-bottom: 10px; }
+    a { color: #1a73e8; }
+    .msg.info { display: block; background: #e8f0fe; color: #174ea6; }
+
+    .inbox { border: 1px solid #e0e0e0; border-radius: 10px; padding: 16px 18px; margin-top: 16px; }
+    .inbox .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .inbox .grid label { font-size: 12px; color: #5f6368; display: block; margin-bottom: 4px; }
+    .kind { font-size: 12px; margin-top: 8px; }
+    .kind.group { color: #137333; } .kind.none { color: #1967d2; } .kind.user, .kind.alias { color: #c5221f; }
+    .members { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; margin-top: 12px; }
+    .members label { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+    .sub { font-size: 12px; color: #5f6368; }
+    .opt { margin-top: 10px; display: flex; gap: 8px; align-items: center; }
+    .taglist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .tag { display: inline-flex; align-items: center; gap: 4px; border: 1px solid; border-radius: 999px; padding: 2px 6px 2px 11px; font-size: 13px; }
+    .tag button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; opacity: .6; }
+    .tag button:hover { opacity: 1; }
+    .ok-dot { color: #137333; } .no-dot { color: #b06000; }
+    @media (max-width: 560px) { .inbox .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Team-Inbox</h1>
+    <div id="status" class="msg"></div>
+    <div class="row" id="activateRow" hidden>
+      <button class="primary" id="activate">Team-Inbox aktivieren</button>
+    </div>
+  </section>
+
+  <section id="urlSec" hidden>
+    <h2>Ersteinrichtung (nur Admin)</h2>
+    <p>Trage hier die Web-App-URL ein, die beim Bereitstellen des Apps Scripts angezeigt wurde (endet auf <code>/exec</code>).
+      Deine Mitarbeiter müssen das später nicht tun – die URL wird in ihr Team-Paket eingebaut.</p>
+    <label class="f" for="url">Web-App-URL</label>
+    <input id="url" type="url" placeholder="https://script.google.com/a/macros/eure-firma.de/s/…/exec">
+    <div class="row"><button class="primary" id="save">Speichern &amp; verbinden</button></div>
+    <div id="urlMsg" class="msg"></div>
+  </section>
+
+  <section id="deploySec" hidden>
+    <h2>Für das Team bereitstellen</h2>
+    <p>So bekommen deine Mitarbeiter die Team-Inbox, ohne selbst etwas einrichten zu müssen:</p>
+    <ol class="steps">
+      <li><b>Team-Paket erstellen:</b> eine ZIP-Datei, in der eure Web-App-URL schon eingebaut ist.
+        <div class="row" style="margin-top:6px"><button class="primary" id="buildPkg">Team-Paket erstellen</button></div></li>
+      <li>Die ZIP-Datei im <a href="https://chrome.google.com/webstore/devconsole" target="_blank">Chrome Web Store Developer Dashboard</a>
+        hochladen und als <b>„Privat“</b> veröffentlichen (Details in der Anleitung).</li>
+      <li>In der <a href="https://admin.google.com/ac/chrome/apps/user" target="_blank">Admin-Konsole → Chrome → Apps &amp; Erweiterungen</a>
+        die Erweiterung für alle auf <b>„Installation erzwingen“</b> stellen.</li>
+    </ol>
+    <label class="f" for="extUrl">Link zur Erweiterung im Chrome Web Store (optional)</label>
+    <div class="row" style="margin-top:0">
+      <input id="extUrl" type="url" style="flex:1" placeholder="https://chromewebstore.google.com/detail/…">
+      <button id="saveCfg">Speichern</button>
+    </div>
+    <div class="sub">Wird in der Willkommens-Mail mitgeschickt – für den Fall, dass die automatische Installation bei jemandem nicht greift.</div>
+    <div class="sub" id="sheetLink" style="margin-top:10px"></div>
+    <div id="deployMsg" class="msg"></div>
+  </section>
+
+  <section id="admin" hidden>
+    <h2>Team-Postfächer</h2>
+    <p>Gemeinsame Adressen wie info@ oder fulfillment@. Wer angehakt ist, bekommt die Mails und sieht links in Gmail
+      den Ordner <b>Team/&lt;Name&gt;</b>. Änderungen erscheinen bei den anderen innerhalb von ca. 5 Minuten.</p>
+    <div id="inboxes"></div>
+    <div class="row">
+      <button id="addInbox">+ Postfach hinzufügen</button>
+      <button id="reload">Neu laden</button>
+    </div>
+    <div id="adminMsg" class="msg"></div>
+  </section>
+
+  <section id="tagsAdmin" hidden>
+    <h2>Tags</h2>
+    <p>Alle Tags, die im Team angelegt wurden. Neue Tags legt jeder direkt in der E-Mail an.
+      Löschen entfernt den Tag auch von allen Mails.</p>
+    <div id="tagList" class="taglist"></div>
+    <div id="tagMsg" class="msg"></div>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>
