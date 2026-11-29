@@ -42,6 +42,24 @@ const SHEETS = {
   team:    { name: 'Team',        headers: ['email', 'name', 'lastSeen'] },
   inboxes: { name: 'Postfaecher', headers: ['address', 'name', 'members', 'skipInbox', 'updatedAt'] },
   tags:    { name: 'Tags',        headers: ['name', 'createdBy', 'createdAt'] },
+  // Diese beiden Blätter pflegt der Admin direkt in der Tabelle (deshalb deutsche Spaltennamen)
+  rules: {
+    name: 'Regeln',
+    headers: ['Aktiv', 'Betreff enthält', 'Absender enthält', 'Postfach', 'Zuweisen an', 'Tag', 'Status', 'Beschreibung'],
+    examples: [
+      ['nein', 'Rechnung', '', '', '', 'Rechnung', '', 'Beispiel – zum Einschalten „Aktiv“ auf ja setzen: Mails mit „Rechnung“ im Betreff bekommen den Tag „Rechnung“'],
+      ['nein', 'Retoure', '', 'info@…', 'name@…', 'Retoure', 'neu', 'Beispiel: Retouren an info@ gehen an eine bestimmte Person'],
+    ],
+    widths: [70, 180, 180, 180, 180, 120, 110, 420],
+  },
+  templates: {
+    name: 'Vorlagen',
+    headers: ['Name', 'Text', 'Postfach'],
+    examples: [
+      ['Danke – wir kümmern uns', 'Hallo {{KundeVorname}},\n\nvielen Dank für Ihre Nachricht. Wir kümmern uns darum und melden uns schnellstmöglich bei Ihnen.\n\nViele Grüße\n{{MeinName}}', ''],
+    ],
+    widths: [220, 520, 180],
+  },
 };
 
 /**
@@ -54,7 +72,7 @@ function setup() {
     const ss = SpreadsheetApp.create('Team-Inbox Daten');
     props.setProperty('spreadsheetId', ss.getId());
   }
-  Object.keys(SHEETS).forEach(k => sheet_(SHEETS[k]));
+  Object.keys(SHEETS).forEach(k => sheet_(SHEETS[k])); // inkl. „Regeln“ und „Vorlagen“ mit Beispielen
   const team = sheet_(SHEETS.team);
   if (team.getLastRow() < 2) team.appendRow([Session.getActiveUser().getEmail(), '']);
   const first = ss_().getSheets()[0];
@@ -231,7 +249,19 @@ function meta_(me) {
     team: readTeam_(),
     inboxes: readInboxes_().map(ib => ({ address: ib.address, name: ib.name, members: ib.members })),
     tags: readTags_(),
+    templates: readTemplates_(),
   };
+}
+
+/** E-Mail-Vorlagen aus dem Blatt „Vorlagen“. */
+function readTemplates_() {
+  return tryIt_(() => readTable_(SHEETS.templates).rows
+    .filter(r => String(r['Name']).trim() && String(r['Text']).trim())
+    .map(r => ({
+      name: String(r['Name']).trim(),
+      text: String(r['Text']),
+      inbox: String(r['Postfach'] || '').trim().toLowerCase(),
+    }))) || [];
 }
 
 /**
@@ -464,6 +494,7 @@ function sync_(me) {
   const lastSync = Number(props.getProperty('ti_lastSyncAt')) || 0;
   const syncStarted = Date.now();
   report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
+  report.rules = tryIt_(() => applyRules_(mine, lastSync), e => console.warn('Regeln: ' + e.message)) || [];
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
   syncAssignments_(me, props, labels, ensureLabel, report, lastSync);
   props.setProperty('ti_lastSyncAt', String(syncStarted));
@@ -583,6 +614,91 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
  * Geprüft werden nur Unterhaltungen der Team-Postfächer, in denen seit dem letzten Abgleich
  * etwas Neues angekommen ist – das hält den Abgleich schnell, egal wie groß das Archiv ist.
  */
+/**
+ * Automatisierungen aus dem Blatt „Regeln“: Für neu eingegangene Mails der Team-Postfächer,
+ * die noch niemand angefasst hat, werden passende Regeln angewendet (zuweisen, Tag, Status).
+ * Alle passenden Regeln greifen; bei „Zuweisen an“ und „Status“ gewinnt die erste passende Regel.
+ * Läuft im Abgleich jedes Mitglieds – angewendet wird trotzdem nur einmal pro Mail.
+ */
+function applyRules_(mine, lastSync) {
+  const applied = [];
+  if (!mine.length) return applied;
+  const yes = v => /^(ja|yes|x|1|true|wahr|an)$/i.test(String(v).trim());
+  const team = readTeam_();
+  const findPerson = v => {
+    v = String(v || '').trim().toLowerCase();
+    if (!v) return '';
+    const t = team.find(m => m.email === v) || team.find(m => m.name.toLowerCase() === v) ||
+      team.find(m => m.name.toLowerCase().split(' ')[0] === v);
+    return t ? t.email : '';
+  };
+  const rules = readTable_(SHEETS.rules).rows.filter(r => yes(r['Aktiv'])).map(r => ({
+    subject: String(r['Betreff enthält'] || '').trim().toLowerCase(),
+    from: String(r['Absender enthält'] || '').trim().toLowerCase(),
+    inbox: String(r['Postfach'] || '').trim().toLowerCase(),
+    assignee: findPerson(r['Zuweisen an']),
+    tag: normalizeTag_(r['Tag']),
+    status: String(r['Status'] || '').trim() ? normStatus_(r['Status']) : '',
+    label: String(r['Beschreibung'] || r['Betreff enthält'] || 'Regel').trim(),
+  })).filter(r => (r.subject || r.from || r.inbox) && (r.assignee || r.tag || r.status));
+  if (!rules.length) return applied;
+
+  const since = lastSync ? lastSync - 2 * 60 * 1000 : Date.now() - 10 * 60 * 1000;
+  const query = '(' + mine.map(ib => inboxQuery_(ib.address)).join(' OR ') + ') newer_than:2d';
+  const threads = GmailApp.search(query, 0, 100).filter(t => t.getLastMessageDate().getTime() > since);
+  if (!threads.length) return applied;
+  const known = {};
+  readTable_(SHEETS.assign).rows.forEach(r => { known[String(r.key)] = true; });
+
+  threads.forEach(t => {
+    const msgs = t.getMessages();
+    const first = msgs[0];
+    if (first.getDate().getTime() <= since) return; // nur wirklich neue Unterhaltungen
+    const key = messageKey_(first, t.getId());
+    if (known[key]) return;                          // schon bearbeitet → Regeln nicht anwenden
+    const subject = String(t.getFirstMessageSubject() || '').toLowerCase();
+    const from = String(first.getFrom() || '').toLowerCase();
+    const headerText = [first.getTo(), first.getCc(), first.getHeader('List-Id')].join(' ').toLowerCase();
+    const inbox = matchInbox_(headerText);
+    const hits = rules.filter(r =>
+      (!r.subject || subject.indexOf(r.subject) >= 0) &&
+      (!r.from || from.indexOf(r.from) >= 0) &&
+      (!r.inbox || r.inbox === inbox));
+    if (!hits.length) return;
+
+    const assignee = (hits.find(r => r.assignee) || {}).assignee || '';
+    const status = (hits.find(r => r.status) || {}).status || STATUS_NEW;
+    const tags = [];
+    hits.forEach(r => { if (r.tag && tags.every(x => x.toLowerCase() !== r.tag.toLowerCase())) tags.push(ensureTag_(r.tag, SYSTEM_AUTHOR)); });
+
+    let created = false;
+    withLock_(() => {
+      const table = readTable_(SHEETS.assign);
+      if (table.rows.some(r => String(r.key) === key)) return; // jemand anderes war schneller
+      const now = new Date();
+      const row = {
+        key: key, subject: t.getFirstMessageSubject() || '', from: first.getFrom() || '', inbox: inbox,
+        assignee: assignee, status: status, statusAt: status !== STATUS_NEW ? now : '',
+        threadIds: '|' + t.getId() + '|', createdAt: now, updatedAt: now, updatedBy: SYSTEM_AUTHOR,
+        tags: joinList_(tags),
+      };
+      table.sh.appendRow(rowValues_(row));
+      const parts = [];
+      if (assignee) parts.push('zugewiesen an ' + displayName_(assignee));
+      if (tags.length) parts.push('Tag ' + tags.map(x => '„' + x + '“').join(', '));
+      if (status !== STATUS_NEW) parts.push('Status „' + STATUS_LABEL[status] + '“');
+      appendNote_(key, SYSTEM_AUTHOR, 'Regel „' + hits.map(h => h.label).join('“, „') + '“: ' + parts.join(', '), 'system');
+      created = true;
+    });
+    if (created) {
+      known[key] = true;
+      applied.push(t.getFirstMessageSubject());
+      if (assignee && SEND_NOTIFICATIONS) notify_(assignee, SYSTEM_AUTHOR, { key: key, subject: t.getFirstMessageSubject() || '', from: first.getFrom() || '' }, 'Automatisch per Regel zugewiesen.');
+    }
+  });
+  return applied;
+}
+
 function reopenOnCustomerReply_(me, mine, lastSync) {
   const reopened = [];
   if (!mine.length) return reopened;
@@ -601,6 +717,7 @@ function reopenOnCustomerReply_(me, mine, lastSync) {
     const key = messageKey_(msgs[0], t.getId());
     const row = doneByKey[key];
     if (!row) return;
+    if (msgs.length < 2) return;                     // nur die erste Nachricht – das ist keine Antwort
     const last = msgs[msgs.length - 1];
     if (teamAddrs[emailOf_(last.getFrom())]) return; // Antwort aus dem Team zählt nicht
     const doneAt = row.statusAt instanceof Date ? row.statusAt : (row.updatedAt instanceof Date ? row.updatedAt : null);
@@ -1033,6 +1150,10 @@ function sheet_(def) {
     sh = ss.insertSheet(def.name);
     sh.appendRow(def.headers);
     sh.setFrozenRows(1);
+    if (def.examples) def.examples.forEach(r => sh.appendRow(r.map(v => safe_(String(v).replace(/\\n/g, '\n')))));
+    if (def.widths) def.widths.forEach((w, i) => sh.setColumnWidth(i + 1, w));
+    if (def.widths) sh.getRange(1, 1, 1, def.headers.length).setFontWeight('bold').setBackground('#e8f0fe');
+    if (def.name === 'Vorlagen') sh.getRange('B:B').setWrap(true);
   } else if (sh.getLastColumn() < def.headers.length) {
     // Neue Spalten aus einer neueren Version ergänzen
     sh.getRange(1, 1, 1, def.headers.length).setValues([def.headers]);
