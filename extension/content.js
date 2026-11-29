@@ -487,12 +487,9 @@
     ta.value = draft;
 
     // Weitergeben: erst Empfänger wählen, dann optional Begründung, dann bestätigen
+    // Namen auswählen = sofort zugewiesen (Begründung kann man bei Bedarf als Notiz schreiben)
     panel.querySelector('.ti-assign').onchange = (e) => {
-      cur.pending = e.target.value === assignee ? null : e.target.value;
-      cur.comment = '';
-      renderPanel();
-      const c = panel.querySelector('.ti-comment');
-      if (c) c.focus();
+      if (e.target.value !== assignee) mutate('assign', { assignee: e.target.value });
     };
     const commentEl = panel.querySelector('.ti-comment');
     if (commentEl) {

@@ -21,7 +21,7 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
 - **Team-Inbox-Leiste rechts neben jeder Mail** (auf- und zuklappbar wie Gmails Seitenleiste).
   Zugeklappt zeigt ein kleiner Chip neben dem Betreff, wer zuständig ist, z. B. „Ben Müller · 2 Tags · ✎ 1“.
   Ein Klick darauf klappt die Leiste wieder auf. In der Leiste:
-  - **Zuweisen oder weitergeben** an jemand anderen, zurück an die Person davor oder an niemanden. Optional mit kurzer Begründung.
+  - **Zuweisen oder weitergeben:** einfach den Namen auswählen, fertig. Oder „Niemand“ wählen, dann liegt die Mail wieder nur im Team-Postfach.
   - **Tags:** vorhandene auswählen oder neue anlegen
   - **Interne Notizen** schreiben, die nur das Team sieht
   - **Status** setzen:
