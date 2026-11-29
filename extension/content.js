@@ -406,15 +406,24 @@
     const assignee = (r.assignee || '').toLowerCase();
     // Bei Mails aus einem Team-Postfach nur dessen Mitglieder zur Auswahl anbieten
     const ib = inboxOf(r.inbox);
-    inboxEl.innerHTML = ib ? `<span class="ti-inbox" title="${esc(ib.address)}">${esc(ib.name)}</span>` : '';
+    inboxEl.innerHTML = '';
     const people = ib && ib.members.length ? team.filter((t) => ib.members.includes(t.email)) : team;
-    const shown = cur.pending !== null ? cur.pending : assignee; // im Dropdown angezeigter Wert
-    const sel = (v) => (v === shown ? ' selected' : '');
-    const options = [`<option value=""${sel('')}>Niemand (Team-Postfach)</option>`]
+    const sel = (v) => (v === assignee ? ' selected' : '');
+    const options = [`<option value=""${sel('')}>Niemand</option>`]
       .concat(people.map((t) => `<option value="${esc(t.email)}"${sel(t.email)}>${esc(t.name || t.email)}${t.email === me ? ' (ich)' : ''}</option>`));
     if (assignee && !people.some((t) => t.email === assignee)) {
       options.push(`<option value="${esc(assignee)}"${sel(assignee)}>${esc(nameOf(assignee))}</option>`);
     }
+    const STATUS_HINT = {
+      neu: 'Noch nicht bearbeitet – gilt im Team als ungelesen.',
+      ausstehend: 'Wir warten auf eine Info. Antwortet der Kunde, wird die Mail automatisch wieder „Neu“.',
+      geschlossen: 'Fertig – nicht mehr im Posteingang. Antwortet der Kunde, wird sie automatisch wieder „Neu“.',
+    };
+    const st = STATUSES.find((x) => x.id === status);
+    const myTags = r.tags || [];
+    const caret = '<svg class="ti-caret" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>';
+    const inboxIcon = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4a3 3 0 0 1-6 0H5V5h14v10z"/></svg>';
+    const personIcon = '<span class="ti-avatar ti-avatar-none"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></span>';
 
     const notes = (r.notes || []).map((n) => n.type === 'system' ? `
       <div class="ti-sys"><span class="ti-avatar ti-avatar-xs" style="background:${colorOf(n.author)}">${esc(initials(n.author))}</span>
@@ -426,46 +435,40 @@
       </div>`).join('');
 
     panel.innerHTML = `
-      <div class="ti-sec">
-        <div class="ti-sec-title">Zuständig</div>
-        <select class="ti-assign" ${cur.busy ? 'disabled' : ''}>${options.join('')}</select>
-        ${assignee !== me && me && cur.pending === null ? `<div class="ti-row"><button class="ti-btn ti-text ti-me" ${cur.busy ? 'disabled' : ''}>Mir zuweisen</button></div>` : ''}
-        ${cur.pending !== null ? `
-        <div class="ti-pending">
-          <div>${cur.pending ? `Weitergeben an <b>${esc(nameOf(cur.pending))}</b>` : 'Zuweisung aufheben – die Mail bleibt im Team-Postfach'}</div>
-          <input type="text" class="ti-comment" placeholder="Warum? (optional)">
-          <div class="ti-row">
-            <button class="ti-btn ti-primary ti-confirm" ${cur.busy ? 'disabled' : ''}>${cur.pending ? 'Zuweisen' : 'Aufheben'}</button>
-            <button class="ti-btn ti-text ti-cancel" ${cur.busy ? 'disabled' : ''}>Abbrechen</button>
+      <div class="ti-props">
+        <div class="ti-prop">
+          <span class="ti-prop-label">Postfach</span>
+          <span class="ti-prop-val ti-prop-inbox" title="${esc(ib ? ib.address : '')}">${inboxIcon}<span>${esc(ib ? ib.name : 'Persönlich')}</span></span>
+        </div>
+        <div class="ti-prop">
+          <span class="ti-prop-label">Zuständig</span>
+          <label class="ti-dd">
+            ${assignee ? `<span class="ti-avatar ti-avatar-sm" style="background:${colorOf(assignee)}">${esc(initials(assignee))}</span>` : personIcon}
+            <select class="ti-assign" aria-label="Zuständig" ${cur.busy ? 'disabled' : ''}>${options.join('')}</select>${caret}
+          </label>
+        </div>
+        <div class="ti-prop">
+          <span class="ti-prop-label">Status</span>
+          <label class="ti-dd ti-dd-status ti-st-${status}" title="${esc(STATUS_HINT[status])}">
+            <span class="ti-st-icon">${st.icon}</span>
+            <select class="ti-status-select" aria-label="Status" ${cur.busy ? 'disabled' : ''}>
+              ${STATUSES.map((x) => `<option value="${x.id}"${x.id === status ? ' selected' : ''}>${x.label}</option>`).join('')}
+            </select>${caret}
+          </label>
+        </div>
+        <div class="ti-prop ti-prop-top">
+          <span class="ti-prop-label">Tags</span>
+          <div class="ti-tagbox">
+            <button class="ti-dd ti-tag-toggle ${cur.tagOpen ? 'ti-dd-open' : ''}" ${cur.busy ? 'disabled' : ''} aria-expanded="${!!cur.tagOpen}">
+              <span class="ti-tag-summary">${myTags.length ? myTags.map((t) => `<span class="ti-tag" style="${tagStyle(t)}">${esc(t)}</span>`).join('') : '<span class="ti-muted">Tags auswählen</span>'}</span>${caret}
+            </button>
+            ${cur.tagOpen ? `
+            <div class="ti-tagmenu" role="listbox">
+              <input type="text" class="ti-tag-input" maxlength="30" placeholder="Suchen oder neuen Tag anlegen …">
+              <div class="ti-tag-options"></div>
+            </div>` : ''}
           </div>
-        </div>` : ''}
-      </div>
-
-      <div class="ti-sec">
-        <div class="ti-sec-title">Status</div>
-        <div class="ti-seg" role="radiogroup" aria-label="Status">
-          ${STATUSES.map((x) => `<button class="ti-seg-btn ti-st-${x.id} ${x.id === status ? 'ti-seg-on' : ''}" role="radio"
-              aria-checked="${x.id === status}" data-status="${x.id}" ${cur.busy ? 'disabled' : ''}>${x.icon} ${x.label}</button>`).join('')}
         </div>
-        <div class="ti-muted ti-seg-hint">${{
-          neu: 'Noch nicht bearbeitet – gilt im Team als ungelesen.',
-          ausstehend: 'Wir warten auf eine Info. Antwortet der Kunde, wird die Mail automatisch wieder „Neu“.',
-          geschlossen: 'Fertig – nicht mehr im Posteingang. Antwortet der Kunde, wird sie automatisch wieder „Neu“.',
-        }[status]}</div>
-      </div>
-
-      <div class="ti-sec">
-        <div class="ti-sec-title">Tags</div>
-        <div class="ti-tags">
-          ${(r.tags || []).map((t) => tagChip(t, true)).join('')}
-          ${cur.tagOpen ? '' : `<button class="ti-btn ti-btn-sm ti-tag-add" ${cur.busy ? 'disabled' : ''}>+ Tag</button>`}
-        </div>
-        ${cur.tagOpen ? `
-        <div class="ti-tagpicker">
-          <div class="ti-row"><input type="text" class="ti-tag-input" maxlength="30" placeholder="Suchen oder neu anlegen …">
-          <button class="ti-btn ti-text ti-tag-close">Fertig</button></div>
-          <div class="ti-tag-suggest"></div>
-        </div>` : ''}
       </div>
 
       ${cur.error ? `<div class="ti-sec ti-error">${esc(cur.error)}</div>` : ''}
@@ -486,81 +489,64 @@
     const ta = panel.querySelector('.ti-note-input');
     ta.value = draft;
 
-    // Weitergeben: erst Empfänger wählen, dann optional Begründung, dann bestätigen
-    // Namen auswählen = sofort zugewiesen (Begründung kann man bei Bedarf als Notiz schreiben)
+    // Zuständig: Namen auswählen = sofort zugewiesen
     panel.querySelector('.ti-assign').onchange = (e) => {
       if (e.target.value !== assignee) mutate('assign', { assignee: e.target.value });
     };
-    const commentEl = panel.querySelector('.ti-comment');
-    if (commentEl) {
-      commentEl.value = cur.comment || '';
-      commentEl.oninput = () => { cur.comment = commentEl.value; };
-      const confirmAssign = async () => {
-        const target = cur.pending;
-        if (await mutate('assign', { assignee: target, comment: cur.comment })) {
-          cur.pending = null;
-          cur.comment = '';
-          renderPanel();
-        }
-      };
-      panel.querySelector('.ti-confirm').onclick = confirmAssign;
-      commentEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); confirmAssign(); } });
-      panel.querySelector('.ti-cancel').onclick = () => { cur.pending = null; cur.comment = ''; renderPanel(); };
-    }
-    // ---- Tags
-    panel.querySelectorAll('.ti-tag-x').forEach((b) => {
-      b.onclick = () => mutate('tag', { op: 'remove', tag: b.dataset.tag });
-    });
-    const addBtn = panel.querySelector('.ti-tag-add');
-    if (addBtn) addBtn.onclick = () => { cur.tagOpen = true; cur.tagQuery = ''; renderPanel(); };
+    // Status: auswählen = sofort gesetzt
+    panel.querySelector('.ti-status-select').onchange = (e) => {
+      if (e.target.value !== status) mutate('status', { status: e.target.value });
+    };
+
+    // Tags: Dropdown mit allen Tags zum An-/Abhaken, Suche und „neu anlegen“
+    panel.querySelector('.ti-tag-toggle').onclick = () => {
+      cur.tagOpen = !cur.tagOpen;
+      cur.tagQuery = '';
+      renderPanel();
+    };
     const tagInput = panel.querySelector('.ti-tag-input');
     if (tagInput) {
-      const suggestEl = panel.querySelector('.ti-tag-suggest');
-      const addTag = async (tag) => {
+      const optsEl = panel.querySelector('.ti-tag-options');
+      const has = (t) => myTags.some((x) => x.toLowerCase() === t.toLowerCase());
+      const toggleTag = (tag) => {
         tag = String(tag || '').trim();
         if (!tag) return;
         cur.tagQuery = '';
-        await mutate('tag', { op: 'add', tag });
-        const i = panel.querySelector('.ti-tag-input');
-        if (i) i.focus();
+        mutate('tag', { op: has(tag) ? 'remove' : 'add', tag });
       };
-      const renderSuggest = () => {
+      const check = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>';
+      const renderOptions = () => {
         const q = cur.tagQuery.trim().toLowerCase();
-        const have = (r.tags || []).map((t) => t.toLowerCase());
-        const avail = allTags.filter((t) => !have.includes(t.toLowerCase()) && (!q || t.toLowerCase().includes(q)));
-        const exact = allTags.some((t) => t.toLowerCase() === q) || have.includes(q);
-        suggestEl.innerHTML =
-          (avail.length ? `<span class="ti-muted">${q ? 'Passende Tags:' : 'Vorhandene Tags:'}</span>` +
-            avail.map((t) => `<button class="ti-tag ti-tag-pick" style="${tagStyle(t)}" data-tag="${esc(t)}">${esc(t)}</button>`).join('') : '') +
-          (q && !exact ? `<button class="ti-tag ti-tag-new" data-tag="${esc(cur.tagQuery.trim())}">+ Neu anlegen: „${esc(cur.tagQuery.trim())}“</button>` : '') +
-          (!avail.length && (!q || exact) ? '<span class="ti-muted">Tippe einen Namen, um einen neuen Tag anzulegen.</span>' : '');
-        suggestEl.querySelectorAll('button').forEach((b) => { b.onclick = () => addTag(b.dataset.tag); });
+        const list = Array.from(new Set([...myTags, ...allTags].map((t) => t)))
+          .filter((t, i, a) => a.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i)
+          .filter((t) => !q || t.toLowerCase().includes(q))
+          .sort((a, b) => (has(b) - has(a)) || a.localeCompare(b, 'de'));
+        const exact = [...myTags, ...allTags].some((t) => t.toLowerCase() === q);
+        optsEl.innerHTML =
+          list.map((t) => `<button class="ti-tag-opt ${has(t) ? 'ti-on' : ''}" role="option" aria-selected="${has(t)}" data-tag="${esc(t)}">
+              <span class="ti-tag-check">${has(t) ? check : ''}</span><span class="ti-tag" style="${tagStyle(t)}">${esc(t)}</span></button>`).join('') +
+          (q && !exact ? `<button class="ti-tag-opt ti-tag-create" data-tag="${esc(cur.tagQuery.trim())}"><span class="ti-tag-check">+</span>Neuen Tag „${esc(cur.tagQuery.trim())}“ anlegen</button>` : '') +
+          (!list.length && !q ? '<div class="ti-muted ti-tag-empty">Noch keine Tags – tippe einen Namen, um den ersten anzulegen.</div>' : '');
+        optsEl.querySelectorAll('button').forEach((b) => { b.onclick = () => toggleTag(b.dataset.tag); });
       };
       tagInput.value = cur.tagQuery;
-      tagInput.oninput = () => { cur.tagQuery = tagInput.value; renderSuggest(); };
+      tagInput.oninput = () => { cur.tagQuery = tagInput.value; renderOptions(); };
       tagInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           const q = cur.tagQuery.trim().toLowerCase();
-          const have = (r.tags || []).map((t) => t.toLowerCase());
-          // Enter: exakter Treffer, sonst erster passender vorhandener Tag, sonst neu anlegen
-          const match = allTags.find((t) => t.toLowerCase() === q) ||
-            allTags.find((t) => !have.includes(t.toLowerCase()) && t.toLowerCase().includes(q));
-          addTag(match || cur.tagQuery);
+          if (!q) return;
+          // Enter: exakter Treffer, sonst erster passender Tag, sonst neu anlegen
+          const match = allTags.find((t) => t.toLowerCase() === q) || allTags.find((t) => t.toLowerCase().includes(q));
+          toggleTag(match || cur.tagQuery);
         } else if (e.key === 'Escape') {
           cur.tagOpen = false; renderPanel();
         }
       });
-      panel.querySelector('.ti-tag-close').onclick = () => { cur.tagOpen = false; renderPanel(); };
-      renderSuggest();
+      renderOptions();
       if (!cur.busy) setTimeout(() => tagInput.focus(), 0);
     }
 
-    const meBtn = panel.querySelector('.ti-me');
-    if (meBtn) meBtn.onclick = async () => { if (await mutate('assign', { assignee: me })) { cur.pending = null; renderPanel(); } };
-    panel.querySelectorAll('.ti-seg-btn').forEach((b) => {
-      b.onclick = () => { if (b.dataset.status !== status) mutate('status', { status: b.dataset.status }); };
-    });
     const save = async () => {
       const text = ta.value.trim();
       if (!text) return;
@@ -574,6 +560,10 @@
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save(); }
     });
   }
+
+  document.addEventListener('mousedown', (e) => {
+    if (cur.tagOpen && !e.target.closest('.ti-tagbox')) { cur.tagOpen = false; renderPanel(); }
+  }, true);
 
   // ------------------------------------------------------------ Posteingangsliste
 

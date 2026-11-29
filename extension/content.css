@@ -208,3 +208,58 @@ button.ti-tag:hover { filter: brightness(0.95); }
 :root.ti-dark #ti-chip .ti-chip-status.ti-st-ausstehend { color: #ffdea6; }
 :root.ti-dark #ti-chip .ti-chip-status.ti-st-geschlossen { color: #6dd58c; }
 .ti-badge .ti-pend { color: #8c4a00; font-size: 12px; font-weight: 700; }
+
+/* ------------------------------------------------ Kompakte Eigenschaften (Postfach, Zuständig, Status, Tags) */
+#ti-sidebar .ti-props { padding: 6px 12px 10px; border-bottom: 1px solid var(--ti-line); }
+#ti-sidebar .ti-prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 40px; }
+#ti-sidebar .ti-prop-top { align-items: start; }
+#ti-sidebar .ti-prop-top .ti-prop-label { padding-top: 10px; }
+#ti-sidebar .ti-prop-label { color: var(--ti-muted); font-size: 13px; padding-left: 4px; }
+#ti-sidebar .ti-prop-val { display: flex; align-items: center; gap: 8px; font-weight: 500; padding: 4px 8px; min-width: 0; }
+#ti-sidebar .ti-prop-val span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#ti-sidebar .ti-prop-inbox svg { color: var(--ti-muted); flex: none; }
+
+/* Dropdown-Felder: flach wie bei Gmail, Hintergrund erst beim Überfahren */
+#ti-sidebar .ti-dd {
+  position: relative; display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  min-height: 34px; padding: 3px 6px 3px 8px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--ti-text); font: 500 14px/20px var(--ti-font); text-align: left; cursor: pointer;
+}
+#ti-sidebar .ti-dd:hover, #ti-sidebar .ti-dd-open { background: rgba(68,71,70,.08); }
+#ti-sidebar .ti-dd:focus-within { border-color: var(--ti-blue); }
+#ti-sidebar .ti-dd select {
+  -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; width: auto;
+  border: 0; outline: none; background: transparent; padding: 4px 0; margin: 0;
+  color: inherit; font: inherit; cursor: pointer;
+}
+#ti-sidebar .ti-dd select:focus { outline: none; border: 0; }
+#ti-sidebar .ti-caret { flex: none; color: var(--ti-muted); pointer-events: none; }
+#ti-sidebar .ti-avatar-none { background: var(--ti-line); color: var(--ti-muted); }
+
+/* Status farbig */
+#ti-sidebar .ti-dd-status.ti-st-neu { background: #d3e3fd; color: #0842a0; }
+#ti-sidebar .ti-dd-status.ti-st-ausstehend { background: #ffefc9; color: #6d3a00; }
+#ti-sidebar .ti-dd-status.ti-st-geschlossen { background: #c4eed0; color: #0a3818; }
+#ti-sidebar .ti-dd-status .ti-caret { color: inherit; opacity: .7; }
+#ti-sidebar .ti-st-icon { width: 20px; text-align: center; flex: none; }
+:root.ti-dark #ti-sidebar .ti-dd-status.ti-st-neu { background: #0842a0; color: #d3e3fd; }
+:root.ti-dark #ti-sidebar .ti-dd-status.ti-st-ausstehend { background: #5c3b00; color: #ffdea6; }
+:root.ti-dark #ti-sidebar .ti-dd-status.ti-st-geschlossen { background: #0f5223; color: #c4eed0; }
+
+/* Tags als Dropdown */
+#ti-sidebar .ti-tagbox { position: relative; min-width: 0; }
+#ti-sidebar .ti-tag-summary { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; min-width: 0; padding: 4px 0; }
+#ti-sidebar .ti-tagmenu {
+  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5;
+  background: var(--ti-bg); border-radius: 12px; padding: 8px;
+  box-shadow: 0 1px 3px rgba(60,64,67,.3), 0 4px 8px 3px rgba(60,64,67,.15);
+}
+#ti-sidebar .ti-tag-options { max-height: 240px; overflow-y: auto; margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+#ti-sidebar .ti-tag-opt {
+  display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; cursor: pointer;
+  padding: 6px; border-radius: 8px; color: var(--ti-text); font: 14px/20px var(--ti-font); text-align: left;
+}
+#ti-sidebar .ti-tag-opt:hover { background: var(--ti-surface); }
+#ti-sidebar .ti-tag-check { width: 16px; flex: none; display: inline-flex; justify-content: center; color: var(--ti-blue); font-weight: 700; }
+#ti-sidebar .ti-tag-create { color: var(--ti-blue); }
+#ti-sidebar .ti-tag-empty { padding: 6px; }
