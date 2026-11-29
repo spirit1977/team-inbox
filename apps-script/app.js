@@ -231,6 +231,34 @@ function route_(req) {
       return { tags: readTags_() };
     }
 
+    // ----- Regeln (nur Admin) und Vorlagen (alle) – bearbeitet in den Optionen der Erweiterung
+    case 'rulesGet':
+      requireAdmin_(me);
+      return { rules: readRules_() };
+
+    case 'rulesSave': {
+      requireAdmin_(me);
+      const yesNo = v => (v ? 'ja' : 'nein');
+      const rows = (req.rules || []).slice(0, 200).map(r => [
+        yesNo(r.active), String(r.subject || '').trim(), String(r.from || '').trim(),
+        String(r.inbox || '').trim().toLowerCase(), String(r.assignee || '').trim().toLowerCase(),
+        normalizeTag_(r.tag), r.status ? normStatus_(r.status) : '', String(r.label || '').trim(),
+      ]);
+      writeRows_(SHEETS.rules, rows);
+      return { rules: readRules_() };
+    }
+
+    case 'templatesGet':
+      return { templates: readTemplates_() };
+
+    case 'templatesSave': {
+      const rows = (req.templates || []).slice(0, 200)
+        .filter(t => String(t.name || '').trim() && String(t.text || '').trim())
+        .map(t => [String(t.name).trim().slice(0, 100), String(t.text).slice(0, 20000), String(t.inbox || '').trim().toLowerCase()]);
+      writeRows_(SHEETS.templates, rows);
+      return { templates: readTemplates_() };
+    }
+
     case 'adminSetConfig':
       requireAdmin_(me);
       PropertiesService.getScriptProperties().setProperty('extensionUrl', String(req.extensionUrl || '').trim());
@@ -251,6 +279,31 @@ function meta_(me) {
     tags: readTags_(),
     templates: readTemplates_(),
   };
+}
+
+/** Regeln so, wie die Optionen-Seite sie anzeigt. */
+function readRules_() {
+  const yes = v => /^(ja|yes|x|1|true|wahr|an)$/i.test(String(v).trim());
+  return readTable_(SHEETS.rules).rows.map(r => ({
+    active: yes(r['Aktiv']),
+    subject: String(r['Betreff enthält'] || ''),
+    from: String(r['Absender enthält'] || ''),
+    inbox: String(r['Postfach'] || '').trim().toLowerCase(),
+    assignee: String(r['Zuweisen an'] || '').trim().toLowerCase(),
+    tag: String(r['Tag'] || ''),
+    status: String(r['Status'] || '').trim() ? normStatus_(r['Status']) : '',
+    label: String(r['Beschreibung'] || ''),
+  })).filter(r => !/^Beispiel/.test(r.label) || r.active); // Beispielzeilen aus der Tabelle ausblenden
+}
+
+/** Alle Datenzeilen eines Blatts ersetzen (Kopfzeile bleibt). */
+function writeRows_(def, rows) {
+  withLock_(() => {
+    const sh = sheet_(def);
+    const n = def.headers.length;
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, n).clearContent();
+    if (rows.length) sh.getRange(2, 1, rows.length, n).setValues(rows.map(r => r.map(v => safe_(v))));
+  });
 }
 
 /** E-Mail-Vorlagen aus dem Blatt „Vorlagen“. */
