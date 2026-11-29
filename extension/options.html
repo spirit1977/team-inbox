@@ -41,6 +41,22 @@
     .tag button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; opacity: .6; }
     .tag button:hover { opacity: 1; }
     .ok-dot { color: #137333; }
+    .card { border: 1px solid #e0e0e0; border-radius: 10px; padding: 14px 16px; margin-top: 12px; background: #fff; }
+    .card.off { background: #f8f9fa; }
+    .card.off .sentence { opacity: .55; }
+    .card-head { display: flex; align-items: center; gap: 10px; }
+    .card-head input[type=text] { flex: 1; }
+    .sentence { display: grid; grid-template-columns: 130px 1fr; gap: 8px 10px; align-items: center; margin-top: 12px; }
+    .sentence .lbl { color: #5f6368; font-size: 13px; text-align: right; }
+    .sentence .then { color: #1967d2; font-weight: 600; }
+    select { font: inherit; padding: 7px 8px; border: 1px solid #c8c8c8; border-radius: 8px; background: #fff; width: 100%; box-sizing: border-box; }
+    textarea { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border: 1px solid #c8c8c8; border-radius: 8px; min-height: 140px; resize: vertical; }
+    .switch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: #5f6368; cursor: pointer; white-space: nowrap; }
+    .del { border: 0; background: none; color: #c5221f; cursor: pointer; font-size: 13px; padding: 4px 6px; }
+    .ph { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; align-items: center; }
+    .ph button { font-size: 12px; padding: 3px 9px; border-radius: 999px; }
+    .warnline { color: #8c4a00; font-size: 13px; margin-top: 8px; }
+    @media (max-width: 560px) { .sentence { grid-template-columns: 1fr; } .sentence .lbl { text-align: left; } }
     .convert { margin-top: 14px; padding: 14px 16px; background: #e8f0fe; border-radius: 10px; color: #174ea6; }
     .convert p { color: #174ea6; margin: 6px 0; }
     .convert ul { margin: 6px 0; padding-left: 20px; }
@@ -108,6 +124,28 @@
       Löschen entfernt den Tag auch von allen Mails.</p>
     <div id="tagList" class="taglist"></div>
     <div id="tagMsg" class="msg"></div>
+  </section>
+  <section id="rulesSec" hidden>
+    <h2>Automatisierungen (Regeln)</h2>
+    <p>Neue Mails, die noch niemand bearbeitet hat, werden automatisch zugewiesen, getaggt oder bekommen einen Status.
+      Leere Felder heißen „egal“.</p>
+    <div id="rulesList"></div>
+    <div class="row">
+      <button id="addRule">+ Regel hinzufügen</button>
+      <button class="primary" id="saveRules">Regeln speichern</button>
+    </div>
+    <div id="rulesMsg" class="msg"></div>
+  </section>
+
+  <section id="tplSec" hidden>
+    <h2>E-Mail-Vorlagen</h2>
+    <p>Stehen in Gmail in der Team-Inbox-Leiste unter „Vorlage einfügen“ zur Verfügung – für alle im Team.</p>
+    <div id="tplList"></div>
+    <div class="row">
+      <button id="addTpl">+ Vorlage hinzufügen</button>
+      <button class="primary" id="saveTpl">Vorlagen speichern</button>
+    </div>
+    <div id="tplMsg" class="msg"></div>
   </section>
 </main>
 <script src="options.js"></script>

@@ -38,13 +38,12 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
   „Kunde hat geantwortet“. Antworten aus dem Team lösen das nicht aus.
 - **Gleichzeitig in derselben Mail:** Oben in der Leiste und am Chip steht, wer die Mail gerade ansieht (👀)
   und wer gerade antwortet (✏️). Fängst du an zu antworten, während jemand anderes schon schreibt, erscheint eine Warnung.
-- **Automatisierungen (Regeln):** In der Tabelle „Team-Inbox Daten“ im Blatt **„Regeln“** eine Zeile pro Regel eintragen,
-  z. B. „Betreff enthält *Rechnung*, dann zuweisen an *Nicole*, Tag *Rechnung*“. In der Spalte „Aktiv“ muss **ja** stehen.
+- **Automatisierungen (Regeln):** In den **Optionen der Erweiterung** (Rechtsklick auf das Symbol, dann „Optionen“) unter
+  „Automatisierungen“, nur für Admins. Beispiel: „Wenn Betreff enthält *Rechnung* → zuweisen an *Nicole*, Tag *Rechnung*“.
   Regeln greifen bei neu eingehenden Mails, die noch niemand bearbeitet hat, innerhalb weniger Minuten.
-  Bei „Zuweisen an“ reicht der Vorname oder die E-Mail-Adresse.
-- **E-Mail-Vorlagen:** Im Blatt **„Vorlagen“** Name und Text eintragen. In der Seitenleiste dann **„Vorlage einfügen“** wählen,
-  und der Text landet in der Antwort. Platzhalter: `{{KundeVorname}}`, `{{KundeName}}`, `{{MeinName}}`, `{{MeinVorname}}`.
-  In der Spalte „Postfach“ kann man eine Vorlage auf ein Postfach beschränken (z. B. `fulfillment@emoose.de`).
+- **E-Mail-Vorlagen:** Ebenfalls in den **Optionen** unter „E-Mail-Vorlagen“, für alle im Team. In Gmail dann in der Seitenleiste
+  **„Vorlage einfügen“** wählen, und der Text landet in der Antwort. Platzhalter wie *Vorname Kunde* oder *mein Name*
+  fügt man per Knopfdruck ein.
 - **Symbol der Erweiterung** (oben rechts in Chrome): Übersicht mit den Reitern „Mir / Neu / Ausstehend / Geschlossen“, filterbar nach Postfach und Tag
 
 ---

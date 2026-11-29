@@ -52,7 +52,10 @@ async function refreshStatus() {
       ? `✓ Aktiv – angemeldet als ${d.me}. Du bist Admin: Unten verwaltest du Team-Postfächer und Tags.`
       : `✓ Aktiv – angemeldet als ${d.me}. Du musst hier nichts weiter tun.`);
     send({ type: 'sync', force: true });
+    meta = d;
+    loadTemplates();
     if (d.isAdmin) {
+      loadRules();
       document.getElementById('deploySec').hidden = false;
       if (d.sheetUrl) document.getElementById('sheetLink').innerHTML = `Alle Daten liegen in der Tabelle <a href="${esc(d.sheetUrl)}" target="_blank">„Team-Inbox Daten“</a>.`;
       loadAdmin();
@@ -387,5 +390,168 @@ document.getElementById('saveCfg').onclick = async () => {
     msg(document.getElementById('deployMsg'), 'ok', 'Link gespeichert.');
   } catch (e) {
     msg(document.getElementById('deployMsg'), 'err', e.message);
+  }
+};
+
+
+// ------------------------------------------------------------ Regeln & Vorlagen
+
+let meta = null;   // { me, team, inboxes, tags }
+let rules = [];
+let tpls = [];
+
+const STATUS_OPTS = [['', 'unverändert'], ['neu', 'Neu'], ['ausstehend', 'Ausstehend'], ['geschlossen', 'Geschlossen']];
+const opt = (value, label, sel) => `<option value="${esc(value)}"${value === sel ? ' selected' : ''}>${esc(label)}</option>`;
+const inboxOptions = (sel, allLabel) => opt('', allLabel, sel) + (meta.inboxes || []).map((i) => opt(i.address, `${i.name} (${i.address})`, sel)).join('');
+
+async function loadRules() {
+  document.getElementById('rulesSec').hidden = false;
+  try {
+    rules = (await api('rulesGet')).rules;
+    renderRules();
+  } catch (e) {
+    msg(document.getElementById('rulesMsg'), 'err', e.message);
+  }
+}
+
+function renderRules() {
+  const list = document.getElementById('rulesList');
+  if (!rules.length) {
+    list.innerHTML = '<p>Noch keine Regeln. Klicke auf „+ Regel hinzufügen“.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  rules.forEach((r, i) => {
+    const card = document.createElement('div');
+    card.className = 'card' + (r.active ? '' : ' off');
+    const personOpts = opt('', 'niemand (nicht ändern)', r.assignee) +
+      (meta.team || []).map((t) => opt(t.email, t.name || t.email, r.assignee)).join('');
+    const incomplete = !(r.subject || r.from || r.inbox) || !(r.assignee || r.tag || r.status);
+    card.innerHTML = `
+      <div class="card-head">
+        <input type="text" data-k="label" placeholder="Name der Regel, z. B. Rechnungen an Nicole" value="${esc(r.label)}">
+        <label class="switch"><input type="checkbox" data-k="active" ${r.active ? 'checked' : ''}> aktiv</label>
+        <button class="del" title="Regel löschen">Löschen</button>
+      </div>
+      <div class="sentence">
+        <span class="lbl">Wenn Betreff enthält</span><input type="text" data-k="subject" placeholder="z. B. Rechnung" value="${esc(r.subject)}">
+        <span class="lbl">und Absender enthält</span><input type="text" data-k="from" placeholder="z. B. @dhl.de" value="${esc(r.from)}">
+        <span class="lbl">im Postfach</span><select data-k="inbox">${inboxOptions(r.inbox, 'alle Postfächer')}</select>
+        <span class="lbl then">dann zuweisen an</span><select data-k="assignee">${personOpts}</select>
+        <span class="lbl then">Tag</span><input type="text" data-k="tag" list="tagList" placeholder="z. B. Rechnung" value="${esc(r.tag)}">
+        <span class="lbl then">Status</span><select data-k="status">${STATUS_OPTS.map(([v, l]) => opt(v, l, r.status)).join('')}</select>
+      </div>
+      ${incomplete ? '<div class="warnline">Bitte mindestens eine Bedingung (Betreff, Absender oder Postfach) und eine Aktion (zuweisen, Tag oder Status) angeben – sonst greift die Regel nicht.</div>' : ''}`;
+    card.querySelectorAll('[data-k]').forEach((el) => {
+      const k = el.dataset.k;
+      const update = () => { rules[i][k] = el.type === 'checkbox' ? el.checked : el.value; };
+      el.addEventListener('input', update);
+      el.addEventListener('change', () => { update(); if (k === 'active' || el.tagName === 'SELECT') renderRules(); });
+    });
+    card.querySelector('.del').onclick = () => {
+      if (!confirm(`Regel „${r.label || r.subject || 'ohne Namen'}“ löschen?`)) return;
+      rules.splice(i, 1);
+      renderRules();
+    };
+    list.appendChild(card);
+  });
+  let dl = document.getElementById('tagList');
+  if (!dl) { dl = document.createElement('datalist'); dl.id = 'tagList'; document.body.appendChild(dl); }
+  dl.innerHTML = (meta.tags || []).map((t) => `<option value="${esc(t)}">`).join('');
+}
+
+document.getElementById('addRule').onclick = () => {
+  rules.push({ active: true, label: '', subject: '', from: '', inbox: '', assignee: '', tag: '', status: '' });
+  renderRules();
+  const inputs = document.querySelectorAll('#rulesList .card:last-child input[data-k="label"]');
+  if (inputs[0]) inputs[0].focus();
+};
+
+document.getElementById('saveRules').onclick = async () => {
+  const out = document.getElementById('rulesMsg');
+  msg(out, 'ok', 'Speichere …');
+  try {
+    rules = (await api('rulesSave', { rules })).rules;
+    renderRules();
+    const active = rules.filter((r) => r.active).length;
+    msg(out, 'ok', `Gespeichert – ${active} aktive Regel(n). Sie greifen ab sofort bei neuen Mails.`);
+  } catch (e) {
+    msg(out, 'err', e.message);
+  }
+};
+
+async function loadTemplates() {
+  document.getElementById('tplSec').hidden = false;
+  try {
+    tpls = (await api('templatesGet')).templates;
+    renderTemplates();
+  } catch (e) {
+    msg(document.getElementById('tplMsg'), 'err', e.message);
+  }
+}
+
+const PLACEHOLDERS = [['{{KundeVorname}}', 'Vorname Kunde'], ['{{KundeName}}', 'Name Kunde'], ['{{MeinVorname}}', 'mein Vorname'], ['{{MeinName}}', 'mein Name']];
+
+function renderTemplates() {
+  const list = document.getElementById('tplList');
+  if (!tpls.length) {
+    list.innerHTML = '<p>Noch keine Vorlagen. Klicke auf „+ Vorlage hinzufügen“.</p>';
+    return;
+  }
+  list.innerHTML = '';
+  tpls.forEach((t, i) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-head">
+        <input type="text" data-k="name" placeholder="Name der Vorlage, z. B. Retoure-Anleitung" value="${esc(t.name)}">
+        <button class="del" title="Vorlage löschen">Löschen</button>
+      </div>
+      <div class="sentence">
+        <span class="lbl">Postfach</span><select data-k="inbox">${inboxOptions(t.inbox, 'alle Postfächer')}</select>
+      </div>
+      <div class="ph"><span class="sub">Einfügen:</span>${PLACEHOLDERS.map(([p, l]) => `<button data-ph="${p}">${l}</button>`).join('')}</div>
+      <textarea data-k="text" placeholder="Hallo {{KundeVorname}}, …">${esc(t.text)}</textarea>`;
+    const ta = card.querySelector('textarea');
+    card.querySelectorAll('[data-k]').forEach((el) => {
+      el.addEventListener('input', () => { tpls[i][el.dataset.k] = el.value; });
+      el.addEventListener('change', () => { tpls[i][el.dataset.k] = el.value; });
+    });
+    card.querySelectorAll('[data-ph]').forEach((b) => {
+      b.onclick = () => {
+        const p = b.dataset.ph;
+        const a = ta.selectionStart ?? ta.value.length;
+        ta.value = ta.value.slice(0, a) + p + ta.value.slice(ta.selectionEnd ?? a);
+        ta.focus();
+        ta.selectionStart = ta.selectionEnd = a + p.length;
+        tpls[i].text = ta.value;
+      };
+    });
+    card.querySelector('.del').onclick = () => {
+      if (!confirm(`Vorlage „${t.name || 'ohne Namen'}“ löschen?`)) return;
+      tpls.splice(i, 1);
+      renderTemplates();
+    };
+    list.appendChild(card);
+  });
+}
+
+document.getElementById('addTpl').onclick = () => {
+  tpls.push({ name: '', text: '', inbox: '' });
+  renderTemplates();
+  const inputs = document.querySelectorAll('#tplList .card:last-child input[data-k="name"]');
+  if (inputs[0]) inputs[0].focus();
+};
+
+document.getElementById('saveTpl').onclick = async () => {
+  const out = document.getElementById('tplMsg');
+  const incomplete = tpls.filter((t) => !String(t.name).trim() || !String(t.text).trim()).length;
+  msg(out, 'ok', 'Speichere …');
+  try {
+    tpls = (await api('templatesSave', { templates: tpls })).templates;
+    renderTemplates();
+    msg(out, incomplete ? 'warn' : 'ok', `Gespeichert – ${tpls.length} Vorlage(n).` + (incomplete ? ` ${incomplete} Vorlage(n) ohne Name oder Text wurden weggelassen.` : ''));
+  } catch (e) {
+    msg(out, 'err', e.message);
   }
 };
