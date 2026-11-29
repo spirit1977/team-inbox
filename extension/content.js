@@ -19,10 +19,48 @@
 
   // ------------------------------------------------------------ Helfer
 
+  /**
+   * Wurde die Erweiterung neu geladen oder aktualisiert, verliert diese (alte) Gmail-Seite die Verbindung.
+   * Dann alles still beenden statt Fehler zu werfen – nach dem Neuladen von Gmail läuft die neue Version.
+   */
+  const timers = [];
+  let observer = null;
+  function alive() {
+    try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; }
+  }
+  function shutdown() {
+    timers.forEach(clearInterval);
+    timers.length = 0;
+    if (observer) observer.disconnect();
+    for (const id of ['ti-sidebar', 'ti-tab', 'ti-chip', 'ti-cards']) {
+      const el = document.getElementById(id);
+      if (el) el.remove();
+    }
+    if (typeof pushedMain !== 'undefined' && pushedMain) pushedMain.style.marginRight = '';
+  }
+  function every(fn, ms) {
+    timers.push(setInterval(() => { if (alive()) fn(); else shutdown(); }, ms));
+  }
+  function send(msg, cb) {
+    if (!alive()) { shutdown(); return; }
+    try {
+      chrome.runtime.sendMessage(msg, (r) => {
+        if (chrome.runtime.lastError) return cb && cb(undefined, chrome.runtime.lastError);
+        if (cb) cb(r);
+      });
+    } catch (e) {
+      shutdown();
+    }
+  }
+  function store(area, op, arg) {
+    if (!alive()) return Promise.resolve({});
+    try { return chrome.storage[area][op](arg).catch(() => ({})); } catch (e) { return Promise.resolve({}); }
+  }
+
   function api(action, data = {}) {
     return new Promise((resolve, reject) => {
-      chrome.runtime.sendMessage({ type: 'api', payload: { action, ...data } }, (r) => {
-        if (chrome.runtime.lastError) return reject(new Error('Erweiterung wurde neu geladen. Bitte Gmail neu laden.'));
+      send({ type: 'api', payload: { action, ...data } }, (r, lastError) => {
+        if (lastError) return reject(new Error('Die Erweiterung wurde aktualisiert. Bitte Gmail neu laden.'));
         if (r && r.ok) return resolve(r.data);
         const err = new Error((r && (r.message || r.error)) || 'Keine Antwort');
         err.code = r && r.error;
@@ -92,7 +130,7 @@
   }
 
   function requestSync(force) {
-    chrome.runtime.sendMessage({ type: 'sync', force: !!force }, () => void chrome.runtime.lastError);
+    send({ type: 'sync', force: !!force });
   }
   function syncFolders() { requestSync(false); }
 
@@ -159,13 +197,13 @@
   const SIDEBAR_W = 300;
   let sidebarOpen = true;
   let pushedMain = null; // Gmail-Hauptbereich, den wir zur Seite gerückt haben
-  chrome.storage.local.get('sidebarOpen').then(({ sidebarOpen: v }) => {
+  store('local', 'get', 'sidebarOpen').then(({ sidebarOpen: v }) => {
     if (v === false) { sidebarOpen = false; applySidebarState(); }
   });
 
   function setSidebarOpen(open) {
     sidebarOpen = open;
-    chrome.storage.local.set({ sidebarOpen: open });
+    store('local', 'set', { sidebarOpen: open });
     applySidebarState();
   }
 
@@ -675,7 +713,7 @@
     card.querySelector('.ti-ok').onclick = () => { collisionDismissed = id; card.remove(); };
   }
 
-  setInterval(sendPresence, 5000);
+  every(sendPresence, 5000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { presenceSentAt = 0; sendPresence(); } });
 
   // ------------------------------------------------------------ Aktivierung (ein Klick)
@@ -731,8 +769,8 @@
 
   function startActivation() {
     showActivationCard('waiting');
-    chrome.runtime.sendMessage({ type: 'activate' }, (r) => {
-      if (chrome.runtime.lastError) return showActivationCard('idle', 'Bitte Gmail neu laden und nochmal versuchen.');
+    send({ type: 'activate' }, (r, lastError) => {
+      if (lastError) return showActivationCard('idle', 'Bitte Gmail neu laden und nochmal versuchen.');
       if (r && r.ok) onConnected();
       else showActivationCard('idle', (r && r.message) || 'Das hat nicht geklappt. Bitte nochmal versuchen.');
     });
@@ -755,7 +793,7 @@
   let sendAsPollUntil = 0;
 
   async function renderSendAsCard() {
-    const { lastSyncResult, sendAsLater = {} } = await chrome.storage.local.get(['lastSyncResult', 'sendAsLater']);
+    const { lastSyncResult, sendAsLater = {} } = await store('local', 'get', ['lastSyncResult', 'sendAsLater']);
     const list = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.sendAs) || [];
     const item = list.find((x) => !x.ok && !(sendAsLater[x.address] > Date.now()));
     let card = document.getElementById('ti-sendas');
@@ -812,14 +850,14 @@
     };
     const later = card.querySelector('.ti-later');
     if (later) later.onclick = async () => {
-      const { sendAsLater: l = {} } = await chrome.storage.local.get('sendAsLater');
+      const { sendAsLater: l = {} } = await store('local', 'get', 'sendAsLater');
       l[item.address] = Date.now() + 3 * 24 * 3600 * 1000;
-      await chrome.storage.local.set({ sendAsLater: l });
+      await store('local', 'set', { sendAsLater: l });
       card.remove();
     };
   }
 
-  setInterval(() => { if (Date.now() < sendAsPollUntil) requestSync(true); }, 60 * 1000);
+  every(() => { if (Date.now() < sendAsPollUntil) requestSync(true); }, 60 * 1000);
 
   // ------------------------------------------------------------ Hauptschleife
 
@@ -845,15 +883,16 @@
   let timer = null;
   const schedule = () => {
     if (timer) return;
-    timer = setTimeout(() => { timer = null; tick(); }, 250);
+    timer = setTimeout(() => { timer = null; if (alive()) tick(); else shutdown(); }, 250);
   };
-  new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+  observer = new MutationObserver(schedule);
+  observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', schedule);
-  setInterval(() => refreshList(false), LIST_REFRESH_MS);
+  every(() => refreshList(false), LIST_REFRESH_MS);
 
   // Team-Ordner links in Gmail abgleichen (Hintergrund drosselt auf alle 4 Minuten)
   syncFolders();
-  setInterval(syncFolders, 5 * 60 * 1000);
+  every(syncFolders, 5 * 60 * 1000);
 
   chrome.storage.onChanged.addListener((changes) => {
     // Neue Web-App-URL in den Einstellungen → Fehlerzustand zurücksetzen
