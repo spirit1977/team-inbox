@@ -4,9 +4,21 @@
   "exceptionLogging": "STACKDRIVER",
   "dependencies": {
     "enabledAdvancedServices": [
-      { "userSymbol": "Gmail", "serviceId": "gmail", "version": "v1" },
-      { "userSymbol": "AdminDirectory", "serviceId": "admin", "version": "directory_v1" },
-      { "userSymbol": "AdminGroupsSettings", "serviceId": "groupssettings", "version": "v1" }
+      {
+        "userSymbol": "Gmail",
+        "serviceId": "gmail",
+        "version": "v1"
+      },
+      {
+        "userSymbol": "AdminDirectory",
+        "serviceId": "admin",
+        "version": "directory_v1"
+      },
+      {
+        "userSymbol": "AdminGroupsSettings",
+        "serviceId": "groupssettings",
+        "version": "v1"
+      }
     ]
   },
   "oauthScopes": [
@@ -18,7 +30,8 @@
     "https://www.googleapis.com/auth/admin.directory.user.readonly",
     "https://www.googleapis.com/auth/admin.directory.user.alias",
     "https://www.googleapis.com/auth/admin.directory.group",
-    "https://www.googleapis.com/auth/apps.groups.settings"
+    "https://www.googleapis.com/auth/apps.groups.settings",
+    "https://www.googleapis.com/auth/script.external_request"
   ],
   "webapp": {
     "executeAs": "USER_ACCESSING",

@@ -6,10 +6,9 @@ Tags, interne Notizen und Kollisionsschutz („Ben antwortet gerade“).
 | Ordner | Inhalt |
 |---|---|
 | `extension/` | Chrome-Erweiterung |
-| `apps-script/` | Backend (Google Apps Script) |
-| `updater/` | Hilfs-Script, das Backend-Änderungen automatisch live schaltet |
+| `apps-script/` | Backend: `app.js` (der eigentliche Code) und `Code.gs` (Lader, holt `app.js` automatisch von GitHub) |
 | `chrome-web-store/` | Texte, Datenschutzerklärung und Screenshot für den Store |
-| `.github/workflows/live.yml` | Automatisches Ausrollen bei jeder Änderung auf `main` |
+| `.github/workflows/live.yml` | Baut bei jeder Änderung das Team-Paket für den Chrome Web Store |
 
 - **Einrichtung:** [ANLEITUNG.md](ANLEITUNG.md)
-- **Automatische Updates:** [UPDATES.md](UPDATES.md)
+- **Updates:** [UPDATES.md](UPDATES.md)
