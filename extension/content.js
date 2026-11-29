@@ -422,14 +422,17 @@
     const inboxIcon = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 12h-4a3 3 0 0 1-6 0H5V5h14v10z"/></svg>';
     const personIcon = '<span class="ti-avatar ti-avatar-none"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></span>';
 
-    const notes = (r.notes || []).map((n) => n.type === 'system' ? `
-      <div class="ti-sys"><span class="ti-avatar ti-avatar-xs" style="background:${colorOf(n.author)}">${esc(initials(n.author))}</span>
-        <span class="ti-sys-text"><b>${esc(nameOf(n.author))}</b> ${esc(n.text)} <span class="ti-muted">· ${esc(fmt(n.createdAt))}</span></span></div>` : `
+    const noteList = (r.notes || []).filter((n) => n.type !== 'system');
+    const historyList = (r.notes || []).filter((n) => n.type === 'system').reverse(); // neueste zuerst
+    const notes = noteList.map((n) => `
       <div class="ti-note">
         <div class="ti-note-meta"><span class="ti-avatar ti-avatar-sm" style="background:${colorOf(n.author)}">${esc(initials(n.author))}</span>
           <b>${esc(nameOf(n.author))}</b><span class="ti-muted">${esc(fmt(n.createdAt))}</span></div>
         <div class="ti-note-text">${esc(n.text)}</div>
       </div>`).join('');
+    const history = historyList.map((n) => `
+      <div class="ti-sys"><span class="ti-avatar ti-avatar-xs" style="background:${colorOf(n.author)}">${esc(initials(n.author))}</span>
+        <span class="ti-sys-text"><b>${esc(nameOf(n.author))}</b> ${esc(n.text)} <span class="ti-muted">· ${esc(fmt(n.createdAt))}</span></span></div>`).join('');
 
     panel.innerHTML = `
       <div class="ti-props">
@@ -480,8 +483,8 @@
       ${cur.error ? `<div class="ti-sec ti-error">${esc(cur.error)}</div>` : ''}
 
       <div class="ti-sec ti-sec-notes">
-        <div class="ti-sec-title">Notizen &amp; Verlauf</div>
-        <div class="ti-notes">${notes || '<div class="ti-muted">Noch nichts – schreib die erste interne Notiz.</div>'}</div>
+        <div class="ti-sec-title">Notizen${noteList.length ? ` <span class="ti-count">${noteList.length}</span>` : ''}</div>
+        ${notes ? `<div class="ti-notes">${notes}</div>` : ''}
         <div class="ti-add">
           <textarea class="ti-note-input" rows="2" placeholder="Interne Notiz (nur fürs Team) …"></textarea>
           <div class="ti-row ti-row-end">
@@ -489,8 +492,20 @@
             <button class="ti-btn ti-primary ti-save" ${cur.busy ? 'disabled' : ''}>Speichern</button>
           </div>
         </div>
-      </div>`;
+      </div>
+
+      ${historyList.length ? `
+      <div class="ti-sec ti-sec-history">
+        <button class="ti-history-toggle" aria-expanded="${!!cur.historyOpen}">
+          <span class="ti-sec-title">Verlauf <span class="ti-count">${historyList.length}</span></span>
+          <svg class="ti-caret ${cur.historyOpen ? 'ti-caret-up' : ''}" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>
+        </button>
+        ${cur.historyOpen ? `<div class="ti-history">${history}</div>` : ''}
+      </div>` : ''}`;
     panel.scrollTop = scrollTop;
+
+    const histBtn = panel.querySelector('.ti-history-toggle');
+    if (histBtn) histBtn.onclick = () => { cur.historyOpen = !cur.historyOpen; renderPanel(); };
 
     const ta = panel.querySelector('.ti-note-input');
     ta.value = draft;
