@@ -10,8 +10,9 @@ Danach gilt: **Jede Änderung auf GitHub (`main`) geht automatisch live.**
 ## A) Apps Script API einschalten (30 Sekunden)
 **script.google.com/home/usersettings** öffnen → **Google Apps Script API** auf **An** stellen.
 
-## B) Google-Cloud-Projekt für den Updater (5 Min.)
-Der Updater braucht ein eigenes kleines Cloud-Projekt, damit er die Apps Script API benutzen darf. Das ist kostenlos.
+## B) Nur falls nötig: Google-Cloud-Projekt für den Updater (5 Min.)
+**Überspringen und erst bei C weitermachen.** Diesen Schritt brauchst du nur, wenn `setup` in C4 meldet, dass die
+„Apps Script API“ im Cloud-Projekt nicht aktiviert ist. Dann dieses kleine, kostenlose Cloud-Projekt anlegen und in C2 verknüpfen.
 1. **console.cloud.google.com** öffnen und oben auf die Projektauswahl → **Neues Projekt** klicken.
    Name: `team-inbox-updater` → **Erstellen**. Danach dieses Projekt oben auswählen.
 2. Links **APIs & Dienste → Bibliothek** wählen, nach **„Apps Script API“** suchen und auf **Aktivieren** klicken.
@@ -25,7 +26,7 @@ Der Updater braucht ein eigenes kleines Cloud-Projekt, damit er die Apps Script 
 1. **script.new** öffnen und das Projekt **„Team-Inbox Updater“** nennen.
 2. Unter **Zahnrad (Projekteinstellungen)**:
    - Haken bei **„Manifestdatei ‚appsscript.json‘ im Editor anzeigen“** setzen.
-   - Unter **Google Cloud-Projekt** auf **Projekt ändern** klicken, die Projektnummer aus B4 einfügen und **Projekt festlegen** wählen.
+   - Nur falls du B gemacht hast: unter **Google Cloud-Projekt** auf **Projekt ändern** klicken, die Projektnummer aus B4 einfügen und **Projekt festlegen** wählen.
    - Unter **Skripteigenschaften** zwei Einträge hinzufügen:
      | Eigenschaft | Wert |
      |---|---|
