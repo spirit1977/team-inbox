@@ -348,7 +348,7 @@
         ? `<span class="ti-avatar ti-avatar-xs" style="background:${colorOf(r.assignee)}">${esc(initials(r.assignee))}</span>${esc(nameOf(r.assignee))}`
         : '<span class="ti-chip-muted">Nicht zugewiesen</span>');
       const st = STATUSES.find((x) => x.id === statusOf(r));
-      parts.push(`<span class="ti-chip-status ti-st-${st.id}">${st.icon} ${st.label}</span>`);
+      parts.push(`<span class="ti-chip-status ti-st-${st.id}">${st.label}</span>`);
       const tagCount = (r.tags || []).length;
       if (tagCount) parts.push(tagCount === 1 ? esc(r.tags[0]) : `${tagCount} Tags`);
       const notes = (r.notes || []).filter((n) => n.type !== 'system').length;
@@ -416,12 +416,6 @@
     if (assignee && !people.some((t) => t.email === assignee)) {
       options.push(`<option value="${esc(assignee)}"${sel(assignee)}>${esc(nameOf(assignee))}</option>`);
     }
-    const STATUS_HINT = {
-      neu: 'Noch nicht bearbeitet – gilt im Team als ungelesen.',
-      ausstehend: 'Wir warten auf eine Info. Antwortet der Kunde, wird die Mail automatisch wieder „Neu“.',
-      geschlossen: 'Fertig – nicht mehr im Posteingang. Antwortet der Kunde, wird sie automatisch wieder „Neu“.',
-    };
-    const st = STATUSES.find((x) => x.id === status);
     const myTags = r.tags || [];
     const myTemplates = templates.filter((t) => !t.inbox || t.inbox === r.inbox);
     const caret = '<svg class="ti-caret" viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>';
@@ -452,8 +446,7 @@
         </div>
         <div class="ti-prop">
           <span class="ti-prop-label">Status</span>
-          <label class="ti-dd ti-dd-status ti-st-${status}" title="${esc(STATUS_HINT[status])}">
-            <span class="ti-st-icon">${st.icon}</span>
+          <label class="ti-dd ti-dd-status ti-st-${status}">
             <select class="ti-status-select" aria-label="Status" ${cur.busy ? 'disabled' : ''}>
               ${STATUSES.map((x) => `<option value="${x.id}"${x.id === status ? ' selected' : ''}>${x.label}</option>`).join('')}
             </select>${caret}
