@@ -874,7 +874,14 @@ function adminSaveInbox_(req, me) {
     throw new Error(address + ' ist ein eigenes Benutzerkonto. Siehe Anleitung, Abschnitt „info@ ist ein Benutzerkonto“.');
   }
   if (kind.type === 'alias') {
-    throw new Error(address + ' ist ein Alias von ' + kind.of + '. Entferne den Alias in der Admin-Konsole (Nutzer ' + kind.of + ' → Alternative E-Mail-Adressen) und speichere dann erneut.');
+    // Wie bei Hiver: Die Adresse hängt heute als Zusatzadresse an einem Konto.
+    // Erst nachfragen, dann auf Knopfdruck automatisch umstellen.
+    if (!req.convertAlias) {
+      return { needsConvert: true, aliasOf: kind.of, aliasOfName: displayName_(kind.of) };
+    }
+    convertAliasToGroup_(address, kind.of, name);
+    warnings.push(address + ' ist jetzt ein Team-Postfach. Die bisherigen Mails bleiben im Postfach von ' + displayName_(kind.of) + '.');
+    kind = { type: 'group' };
   }
   if (kind.type === 'none') {
     AdminDirectory.Groups.insert({ email: address, name: name, description: 'Team-Postfach (Team-Inbox)' });
@@ -931,6 +938,35 @@ function adminRemoveInbox_(req) {
     if (row) t.sh.deleteRow(row._row);
   });
   return { data: adminLoad_() };
+}
+
+/**
+ * Zusatzadresse (Alias) eines Nutzers in ein Team-Postfach (Google-Gruppe) umwandeln.
+ * Google gibt die Adresse nach dem Entfernen des Alias manchmal erst nach einigen Sekunden frei –
+ * deshalb mehrere Versuche. Klappt es nicht, wird der Alias wiederhergestellt (keine Mail geht verloren).
+ */
+function convertAliasToGroup_(address, owner, name) {
+  AdminDirectory.Users.Aliases.remove(owner, address);
+  let lastErr = null;
+  for (let i = 0; i < 15; i++) {
+    try {
+      AdminDirectory.Groups.insert({ email: address, name: name, description: 'Team-Postfach (Team-Inbox)' });
+      lastErr = null;
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (!/exist|duplicate|conflict|409|in use/i.test(String(e && e.message))) break;
+      Utilities.sleep(8000);
+    }
+  }
+  if (lastErr) {
+    const restored = tryIt_(() => { AdminDirectory.Users.Aliases.insert({ alias: address }, owner); return true; });
+    throw new Error('Google hat die Adresse ' + address + ' noch nicht freigegeben. ' +
+      (restored ? 'Es wurde alles zurückgestellt, es geht keine Mail verloren. ' : 'ACHTUNG: Der Alias konnte nicht wiederhergestellt werden – bitte in der Admin-Konsole bei ' + owner + ' wieder eintragen. ') +
+      'Bitte in 10 Minuten noch einmal versuchen. (' + (lastErr.message || lastErr) + ')');
+  }
+  Utilities.sleep(2000);
+  configureGroup_(address);
 }
 
 function configureGroup_(address) {

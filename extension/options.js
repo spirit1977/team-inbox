@@ -187,7 +187,7 @@ const KIND_TEXT = {
   group: '✓ Google-Gruppe vorhanden – Mitglieder werden direkt in Workspace gesetzt.',
   none: 'Diese Adresse gibt es noch nicht – beim Speichern wird eine Google-Gruppe angelegt.',
   user: '✗ Diese Adresse ist ein eigenes Benutzerkonto. Siehe Anleitung, Abschnitt „Umstieg von Hiver“.',
-  alias: '✗ Diese Adresse ist ein Alias eines Nutzers. Siehe Anleitung.',
+  alias: 'Diese Adresse ist heute eine Zusatzadresse eines Nutzers – beim Speichern stellt die Team-Inbox sie automatisch um.',
 };
 
 function renderInboxes() {
@@ -252,12 +252,22 @@ function inboxCard(ib, isNew) {
       members: [...card.querySelectorAll('.members input:checked')].map((i) => i.value),
       skipInbox: card.querySelector('.skip').checked,
       sendWelcome: card.querySelector('.welcome').checked,
+      convertAlias: card.dataset.convert === '1',
       webAppUrl: currentUrl,
     };
     saveBtn.disabled = true;
-    msg(adminMsg, 'ok', 'Speichere … (das kann bei einer neuen Gruppe etwas dauern)');
+    msg(adminMsg, 'ok', payload.convertAlias
+      ? 'Stelle um … das dauert meist unter einer Minute, manchmal bis zu zwei. Bitte dieses Fenster offen lassen.'
+      : 'Speichere … (das kann bei einer neuen Gruppe etwas dauern)');
     try {
       const res = await api('adminSaveInbox', payload);
+      if (res.needsConvert) {
+        // Adresse hängt heute als Zusatzadresse an einem Konto (wie bei Hiver) → erklären und auf Knopfdruck umstellen
+        saveBtn.disabled = false;
+        adminMsg.className = 'msg';
+        showConvertBox(card, payload, res);
+        return;
+      }
       admin = res.data;
       renderInboxes();
       const sent = res.welcomed && res.welcomed.length ? `\nAnleitung per E-Mail gesendet an: ${res.welcomed.join(', ')}` : '';
@@ -269,6 +279,34 @@ function inboxCard(ib, isNew) {
       msg(adminMsg, 'err', e.message);
     }
   };
+
+  function showConvertBox(card, payload, info) {
+    let box = card.querySelector('.convert');
+    if (!box) {
+      box = document.createElement('div');
+      box.className = 'convert';
+      card.querySelector('.row').before(box);
+    }
+    const ownerChecked = payload.members.includes(info.aliasOf);
+    box.innerHTML = `
+      <b>${esc(payload.address)} kommt heute bei ${esc(info.aliasOfName)} an</b>
+      <p>Die Adresse ist im Moment eine Zusatzadresse von ${esc(info.aliasOfName)} (${esc(info.aliasOf)}) – so hatte Hiver sie genutzt.
+      Damit alle Angehakten die Mails direkt bekommen, stellt die Team-Inbox sie jetzt auf ein Team-Postfach um:</p>
+      <ul>
+        <li>dauert ca. 1 Minute, du musst nichts weiter tun</li>
+        <li>alle bisherigen Mails bleiben im Postfach von ${esc(info.aliasOfName)}</li>
+        <li>falls Google zu lange braucht, wird automatisch alles zurückgestellt – es geht keine Mail verloren</li>
+      </ul>
+      ${ownerChecked ? '' : `<p class="warnline">⚠️ ${esc(info.aliasOfName)} ist nicht angehakt und bekäme danach keine Mails an ${esc(payload.address)} mehr. Falls das nicht gewollt ist: oben anhaken.</p>`}
+      <div class="row"><button class="primary goConvert">Jetzt umstellen</button><button class="noConvert">Abbrechen</button></div>`;
+    box.querySelector('.noConvert').onclick = () => box.remove();
+    box.querySelector('.goConvert').onclick = () => {
+      box.remove();
+      card.dataset.convert = '1';
+      card.querySelector('.saveBtn').click();
+    };
+    box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 
   const resend = card.querySelector('.resendBtn');
   if (resend) resend.onclick = async () => {
