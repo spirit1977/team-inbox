@@ -1,10 +1,10 @@
 # Datenschutzerklärung – Erweiterung „Team-Inbox für Gmail“
 
-*Stand: [DATUM EINTRAGEN]*
+*Stand: 29.11.2026*
 
-**Verantwortlich:** [FIRMENNAME, ADRESSE, E-MAIL]
+**Verantwortlich:** eMoose GmbH, info@emoose.de
 
-Die Erweiterung „Team-Inbox für Gmail“ ist ein internes Werkzeug ausschließlich für Mitarbeiterinnen und Mitarbeiter von [FIRMENNAME].
+Die Erweiterung „Team-Inbox für Gmail“ ist ein internes Werkzeug ausschließlich für Mitarbeiterinnen und Mitarbeiter von eMoose GmbH.
 
 ## Welche Daten verarbeitet werden
 - **Zu E-Mails:** Betreff, Absender und die technische Kennung (Message-ID) von E-Mails, die im Team zugewiesen,
@@ -14,7 +14,7 @@ Die Erweiterung „Team-Inbox für Gmail“ ist ein internes Werkzeug ausschlie�
 - **E-Mail-Inhalte** werden nicht gespeichert.
 
 ## Wo die Daten gespeichert werden
-Ausschließlich im Google-Workspace-Konto von [FIRMENNAME]: in einer Google-Tabelle und einem Google Apps Script des Unternehmens.
+Ausschließlich im Google-Workspace-Konto von eMoose GmbH: in einer Google-Tabelle und einem Google Apps Script des Unternehmens.
 Es gibt keine Server Dritter, und die Daten werden nicht an den Entwickler der Erweiterung oder an andere übertragen.
 
 ## Zweck
@@ -29,4 +29,4 @@ Daten können jederzeit von der Administration in der Google-Tabelle „Team-Inb
 Wenn die Erweiterung deinstalliert wird, werden auch die lokalen Einstellungen gelöscht.
 
 ## Kontakt
-Fragen zum Datenschutz: [E-MAIL]
+Fragen zum Datenschutz: info@emoose.de
