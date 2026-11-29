@@ -102,15 +102,27 @@ async function onConnected() {
 const SYNC_INTERVAL_MS = 4 * 60 * 1000;
 let syncRunning = null;
 
+let syncAgain = false; // während eines laufenden Abgleichs kam eine neue Änderung → danach nochmal
+
 async function syncFolders(force) {
   const { lastSync = 0 } = await chrome.storage.local.get('lastSync');
   if (!force && Date.now() - lastSync < SYNC_INTERVAL_MS) return { ok: true, skipped: true };
-  if (syncRunning) return syncRunning;
+  if (syncRunning) {
+    // Der laufende Abgleich kennt die neue Änderung evtl. noch nicht → direkt danach einen zweiten Durchgang
+    if (force) syncAgain = true;
+    return syncRunning;
+  }
   await chrome.storage.local.set({ lastSync: Date.now() });
   syncRunning = callApi({ action: 'sync' }).then(async (r) => {
     await chrome.storage.local.set({ lastSyncResult: r });
     return r;
-  }).finally(() => { syncRunning = null; });
+  }).finally(() => {
+    syncRunning = null;
+    if (syncAgain) {
+      syncAgain = false;
+      syncFolders(true);
+    }
+  });
   return syncRunning;
 }
 
