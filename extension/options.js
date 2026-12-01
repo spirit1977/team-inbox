@@ -340,6 +340,13 @@ function inboxCard(ib, isNew) {
       msg(adminMsg, 'err', e.message);
     }
   };
+  const memberCount = (ib.members || []).length;
+  collapsible(card, 'ib:' + (ib.address || 'neu'), {
+    title: () => card.querySelector('.name').value.trim() || 'Neues Postfach',
+    sub: () => [card.querySelector('.address').value.trim(), `${card.querySelectorAll('.members input:checked').length || memberCount} Person(en)`].filter(Boolean).join(' · '),
+    watch: '.name, .address, .members input',
+    open: isNew,
+  });
   return card;
 }
 
@@ -451,8 +458,14 @@ function renderRules() {
     card.querySelector('.del').onclick = () => {
       if (!confirm(`Regel „${r.label || r.subject || 'ohne Namen'}“ löschen?`)) return;
       rules.splice(i, 1);
+      [...openCards].filter((k) => k.startsWith('rule:')).forEach((k) => openCards.delete(k));
       renderRules();
     };
+    collapsible(card, 'rule:' + i, {
+      title: () => card.querySelector('[data-k=label]').value.trim() || 'Regel ohne Namen',
+      sub: () => ruleSummary(rules[i]),
+      watch: '[data-k]',
+    });
     list.appendChild(card);
   });
   let dl = document.getElementById('tagList');
@@ -462,6 +475,7 @@ function renderRules() {
 
 document.getElementById('addRule').onclick = () => {
   rules.push({ active: true, label: '', subject: '', from: '', inbox: '', assignee: '', tag: '', status: '' });
+  openCards.add('rule:' + (rules.length - 1));
   renderRules();
   const inputs = document.querySelectorAll('#rulesList .card:last-child input[data-k="label"]');
   if (inputs[0]) inputs[0].focus();
@@ -566,14 +580,21 @@ function renderTemplates() {
     card.querySelector('.del').onclick = () => {
       if (!confirm(`Vorlage „${t.name || 'ohne Namen'}“ löschen?`)) return;
       tpls.splice(i, 1);
+      [...openCards].filter((k) => k.startsWith('tpl:')).forEach((k) => openCards.delete(k));
       renderTemplates();
     };
+    collapsible(card, 'tpl:' + i, {
+      title: () => card.querySelector('[data-k=name]').value.trim() || 'Neue Vorlage',
+      sub: () => { const ib = (meta.inboxes || []).find((x) => x.address === tpls[i].inbox); return ib ? ib.name : 'alle Postfächer'; },
+      watch: '[data-k]',
+    });
     list.appendChild(card);
   });
 }
 
 document.getElementById('addTpl').onclick = () => {
   tpls.push({ name: '', text: '', inbox: '' });
+  openCards.add('tpl:' + (tpls.length - 1));
   renderTemplates();
   const inputs = document.querySelectorAll('#tplList .card:last-child input[data-k="name"]');
   if (inputs[0]) inputs[0].focus();
@@ -597,4 +618,53 @@ document.getElementById('saveTpl').onclick = async () => {
 function linkify(html) {
   return html.replace(/(^|[\s>])((https?:\/\/|www\.)[^\s<]+[^\s<.,;:!?)])/g, (m, pre, url) =>
     `${pre}<a href="${esc(TIRichText.normalizeUrl(url))}">${url}</a>`);
+}
+
+
+// ------------------------------------------------------------ Zuklappbare Einträge
+
+const openCards = new Set(); // welche Einträge gerade aufgeklappt sind (bleibt beim Neuzeichnen erhalten)
+
+/**
+ * Macht einen Eintrag (Postfach, Regel, Vorlage) zuklappbar: zugeklappt nur eine Zeile mit
+ * Name und Zusammenfassung, ein Klick klappt auf.
+ */
+function collapsible(card, key, { title, sub, watch, open }) {
+  const body = document.createElement('div');
+  body.className = 'card-body';
+  while (card.firstChild) body.appendChild(card.firstChild);
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'card-toggle';
+  head.innerHTML = '<span class="chev" aria-hidden="true">▸</span><span class="t"></span><span class="s"></span>';
+  card.append(head, body);
+  card.classList.add('collapsible');
+  const refresh = () => {
+    head.querySelector('.t').textContent = title();
+    head.querySelector('.s').textContent = sub ? sub() : '';
+  };
+  const set = (o) => {
+    card.classList.toggle('open', o);
+    body.hidden = !o;
+    head.setAttribute('aria-expanded', String(o));
+    if (o) openCards.add(key); else openCards.delete(key);
+  };
+  head.onclick = () => set(!card.classList.contains('open'));
+  if (watch) body.querySelectorAll(watch).forEach((el) => { el.addEventListener('input', refresh); el.addEventListener('change', refresh); });
+  if (open) openCards.add(key);
+  refresh();
+  set(openCards.has(key));
+}
+
+function ruleSummary(r) {
+  if (!r) return '';
+  const cond = [];
+  if (r.subject) cond.push(`Betreff „${r.subject}“`);
+  if (r.from) cond.push(`Absender „${r.from}“`);
+  if (r.inbox) { const ib = (meta.inboxes || []).find((x) => x.address === r.inbox); cond.push(ib ? ib.name : r.inbox); }
+  const act = [];
+  if (r.assignee) { const t = (meta.team || []).find((x) => x.email === r.assignee); act.push(t ? (t.name || t.email).split(' ')[0] : r.assignee); }
+  if (r.tag) act.push(`Tag ${r.tag}`);
+  if (r.status) act.push({ neu: 'Neu', ausstehend: 'Ausstehend', geschlossen: 'Geschlossen' }[r.status] || r.status);
+  return [r.active ? 'aktiv' : 'aus', (cond.join(', ') || '…') + ' → ' + (act.join(', ') || '…')].join(' · ');
 }

@@ -41,6 +41,15 @@
     .tag button { border: 0; background: none; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; padding: 0 4px; opacity: .6; }
     .tag button:hover { opacity: 1; }
     .ok-dot { color: #137333; }
+    .collapsible { padding: 0 !important; }
+    .card-toggle { display: flex; align-items: baseline; gap: 10px; width: 100%; border: 0; background: none; cursor: pointer; padding: 12px 16px; text-align: left; font: inherit; border-radius: 10px; }
+    .card-toggle:hover { background: #f8f9fa; }
+    .card-toggle .chev { color: #5f6368; transition: transform .15s; display: inline-block; width: 12px; }
+    .collapsible.open .card-toggle .chev { transform: rotate(90deg); }
+    .card-toggle .t { font-weight: 600; color: #202124; white-space: nowrap; }
+    .card-toggle .s { color: #5f6368; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+    .collapsible .card-body { padding: 0 16px 14px; }
+    .collapsible.off .card-toggle .t { color: #80868b; }
     .card { border: 1px solid #e0e0e0; border-radius: 10px; padding: 14px 16px; margin-top: 12px; background: #fff; }
     .card.off { background: #f8f9fa; }
     .card.off .sentence { opacity: .55; }
