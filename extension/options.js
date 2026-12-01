@@ -94,7 +94,7 @@ refreshStatus();
 // ------------------------------------------------------------ Team-Paket (ZIP mit eingebauter URL)
 
 const PACKAGE_FILES = [
-  'manifest.json', 'background.js', 'content.js', 'content.css', 'popup.html', 'popup.js',
+  'manifest.json', 'background.js', 'richtext.js', 'content.js', 'content.css', 'popup.html', 'popup.js',
   'options.html', 'options.js', 'schema.json',
   'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'icons/icon128.png',
 ];
@@ -510,21 +510,57 @@ function renderTemplates() {
       <div class="sentence">
         <span class="lbl">Postfach</span><select data-k="inbox">${inboxOptions(t.inbox, 'alle Postfächer')}</select>
       </div>
-      <div class="ph"><span class="sub">Einfügen:</span>${PLACEHOLDERS.map(([p, l]) => `<button data-ph="${p}">${l}</button>`).join('')}</div>
-      <textarea data-k="text" placeholder="Hallo {{KundeVorname}}, …">${esc(t.text)}</textarea>`;
-    const ta = card.querySelector('textarea');
+      <div class="rte-bar">
+        <button data-cmd="bold" title="Fett"><b>F</b></button>
+        <button data-cmd="italic" title="Kursiv"><i>K</i></button>
+        <button data-cmd="link" title="Markierten Text verlinken">🔗 Link</button>
+        <button data-cmd="unlink" title="Link entfernen">Link entfernen</button>
+        <span class="sep"></span>
+        <span class="sub">Einfügen:</span>${PLACEHOLDERS.map(([p, l]) => `<button data-ph="${p}">${l}</button>`).join('')}
+      </div>
+      <div class="rte" contenteditable="true" data-placeholder="Hallo {{KundeVorname}}, … (Text mit Links einfach hier hineinkopieren)">${TIRichText.toHtml(t.text)}</div>`;
+    const rte = card.querySelector('.rte');
+    const sync = () => { tpls[i].text = rte.innerHTML; };
     card.querySelectorAll('[data-k]').forEach((el) => {
       el.addEventListener('input', () => { tpls[i][el.dataset.k] = el.value; });
       el.addEventListener('change', () => { tpls[i][el.dataset.k] = el.value; });
     });
+    rte.addEventListener('input', sync);
+    // Einfügen aus Mails, Webseiten, Dokumenten: Links und Grundformatierung behalten, Rest entfernen
+    rte.addEventListener('paste', (e) => {
+      const html = e.clipboardData.getData('text/html');
+      const text = e.clipboardData.getData('text/plain');
+      e.preventDefault();
+      if (html) document.execCommand('insertHTML', false, TIRichText.clean(html));
+      else document.execCommand('insertHTML', false, linkify(TIRichText.textToHtml(text)));
+      sync();
+    });
+    // Knöpfe dürfen die Markierung im Text nicht aufheben
+    card.querySelectorAll('.rte-bar button').forEach((b) => b.addEventListener('mousedown', (e) => e.preventDefault()));
+    card.querySelectorAll('[data-cmd]').forEach((b) => {
+      b.onclick = () => {
+        rte.focus();
+        const cmd = b.dataset.cmd;
+        if (cmd === 'link') {
+          const selText = String(window.getSelection() || '');
+          const url = TIRichText.normalizeUrl(prompt('Link-Adresse eingeben (z. B. https://www.emoose.de/retoure):', 'https://'));
+          if (!url) return;
+          if (selText.trim()) document.execCommand('createLink', false, url);
+          else document.execCommand('insertHTML', false, `<a href="${esc(url)}">${esc(url.replace(/^mailto:/, ''))}</a>`);
+          // Markierung aufheben, damit der nächste Klick den verlinkten Text nicht ersetzt
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount) sel.collapseToEnd();
+        } else {
+          document.execCommand(cmd, false, null);
+        }
+        sync();
+      };
+    });
     card.querySelectorAll('[data-ph]').forEach((b) => {
       b.onclick = () => {
-        const p = b.dataset.ph;
-        const a = ta.selectionStart ?? ta.value.length;
-        ta.value = ta.value.slice(0, a) + p + ta.value.slice(ta.selectionEnd ?? a);
-        ta.focus();
-        ta.selectionStart = ta.selectionEnd = a + p.length;
-        tpls[i].text = ta.value;
+        rte.focus();
+        document.execCommand('insertText', false, b.dataset.ph);
+        sync();
       };
     });
     card.querySelector('.del').onclick = () => {
@@ -545,13 +581,20 @@ document.getElementById('addTpl').onclick = () => {
 
 document.getElementById('saveTpl').onclick = async () => {
   const out = document.getElementById('tplMsg');
-  const incomplete = tpls.filter((t) => !String(t.name).trim() || !String(t.text).trim()).length;
+  const toSave = tpls.map((t) => ({ ...t, text: TIRichText.isEmpty(TIRichText.toHtml(t.text)) ? '' : TIRichText.toHtml(t.text) }));
+  const incomplete = toSave.filter((t) => !String(t.name).trim() || !t.text).length;
   msg(out, 'ok', 'Speichere …');
   try {
-    tpls = (await api('templatesSave', { templates: tpls })).templates;
+    tpls = (await api('templatesSave', { templates: toSave })).templates;
     renderTemplates();
     msg(out, incomplete ? 'warn' : 'ok', `Gespeichert – ${tpls.length} Vorlage(n).` + (incomplete ? ` ${incomplete} Vorlage(n) ohne Name oder Text wurden weggelassen.` : ''));
   } catch (e) {
     msg(out, 'err', e.message);
   }
 };
+
+/** Nackte Adressen in reinem Text klickbar machen (z. B. beim Einfügen aus einem Texteditor). */
+function linkify(html) {
+  return html.replace(/(^|[\s>])((https?:\/\/|www\.)[^\s<]+[^\s<.,;:!?)])/g, (m, pre, url) =>
+    `${pre}<a href="${esc(TIRichText.normalizeUrl(url))}">${url}</a>`);
+}

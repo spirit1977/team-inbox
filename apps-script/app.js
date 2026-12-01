@@ -254,7 +254,7 @@ function route_(req) {
     case 'templatesSave': {
       const rows = (req.templates || []).slice(0, 200)
         .filter(t => String(t.name || '').trim() && String(t.text || '').trim())
-        .map(t => [String(t.name).trim().slice(0, 100), String(t.text).slice(0, 20000), String(t.inbox || '').trim().toLowerCase()]);
+        .map(t => [String(t.name).trim().slice(0, 100), String(t.text).slice(0, 45000), String(t.inbox || '').trim().toLowerCase()]);
       writeRows_(SHEETS.templates, rows);
       return { templates: readTemplates_() };
     }

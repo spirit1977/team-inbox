@@ -55,6 +55,14 @@
     .del { border: 0; background: none; color: #c5221f; cursor: pointer; font-size: 13px; padding: 4px 6px; }
     .ph { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 6px; align-items: center; }
     .ph button { font-size: 12px; padding: 3px 9px; border-radius: 999px; }
+    .rte-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 6px; }
+    .rte-bar button { font-size: 13px; padding: 4px 10px; border-radius: 8px; }
+    .rte-bar .sep { width: 1px; height: 20px; background: #e0e0e0; margin: 0 4px; }
+    .rte { min-height: 140px; max-height: 420px; overflow-y: auto; border: 1px solid #c8c8c8; border-radius: 8px; padding: 10px 12px; line-height: 1.5; outline: none; background: #fff; }
+    .rte:focus { border-color: #1a73e8; box-shadow: 0 0 0 1px #1a73e8; }
+    .rte:empty::before { content: attr(data-placeholder); color: #9aa0a6; }
+    .rte a { color: #1a73e8; }
+    .rte p, .rte div { margin: 0; }
     .warnline { color: #8c4a00; font-size: 13px; margin-top: 8px; }
     @media (max-width: 560px) { .sentence { grid-template-columns: 1fr; } .sentence .lbl { text-align: left; } }
     .convert { margin-top: 14px; padding: 14px 16px; background: #e8f0fe; border-radius: 10px; color: #174ea6; }
@@ -148,6 +156,7 @@
     <div id="tplMsg" class="msg"></div>
   </section>
 </main>
+<script src="richtext.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

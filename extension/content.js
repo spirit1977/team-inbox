@@ -596,7 +596,7 @@
 
   // ------------------------------------------------------------ Vorlagen einfügen
 
-  function fillPlaceholders(text, record) {
+  function fillPlaceholders(text, record, asHtml) {
     const myName = nameOf(me) || '';
     const fromRaw = String(record.from || '');
     const m = fromRaw.match(/^\s*"?([^"<]+?)"?\s*</);
@@ -607,7 +607,7 @@
       KundeName: customer,
       KundeVorname: customer.split(' ')[0],
     };
-    return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k) => (k in map ? map[k] : all))
+    return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k) => (k in map ? (asHtml ? esc(map[k]) : map[k]) : all))
       // „Hallo ,“ vermeiden, wenn der Kundenname unbekannt ist
       .replace(/ ,/g, ',');
   }
@@ -641,8 +641,10 @@
       renderPanel();
       return;
     }
-    const text = fillPlaceholders(t.text, record);
-    const html = esc(text).replace(/\n/g, '<br>');
+    // Vorlagen mit Links/Formatierung als HTML einfügen, ältere reine Text-Vorlagen wie bisher
+    const rich = TIRichText.isHtml(t.text);
+    const filled = fillPlaceholders(t.text, record, rich);
+    const html = rich ? TIRichText.clean(filled) : TIRichText.textToHtml(filled);
     editor.focus();
     const ok = document.execCommand && document.execCommand('insertHTML', false, html);
     if (!ok) editor.innerHTML = html + editor.innerHTML;
