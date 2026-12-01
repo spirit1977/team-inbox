@@ -527,6 +527,8 @@ function renderTemplates() {
       <div class="rte-bar">
         <button data-cmd="bold" title="Fett"><b>F</b></button>
         <button data-cmd="italic" title="Kursiv"><i>K</i></button>
+        <button data-cmd="insertUnorderedList" title="Aufzählung mit Punkten">• Aufzählung</button>
+        <button data-cmd="insertOrderedList" title="Nummerierte Liste">1. Nummerierung</button>
         <button data-cmd="link" title="Markierten Text verlinken">🔗 Link</button>
         <button data-cmd="unlink" title="Link entfernen">Link entfernen</button>
         <span class="sep"></span>
