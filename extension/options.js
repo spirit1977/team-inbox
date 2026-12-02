@@ -234,7 +234,11 @@ function renderLabelNames() {
         return msg(lnMsg, 'warn', 'Noch nicht gespeichert: Das Script lädt gerade die neue Version. Bitte in ca. 10 Minuten noch einmal auf „Kurznamen speichern“ klicken.');
       }
       admin.config = res.config;
-      msg(lnMsg, 'ok', 'Gespeichert. Die Ordner in Gmail werden innerhalb von ca. 5 Minuten umbenannt.');
+      msg(lnMsg, 'info', 'Gespeichert. Deine Ordner in Gmail werden jetzt umbenannt …');
+      // Eigene Ordner sofort abgleichen; die Kollegen folgen bei ihrem nächsten Abgleich (spätestens 5 Minuten)
+      const r = await send({ type: 'sync', force: true });
+      if (r && r.ok) msg(lnMsg, 'ok', 'Gespeichert und umbenannt. Bitte Gmail einmal neu laden (F5). Bei den Kollegen passiert es in den nächsten Minuten von selbst.');
+      else msg(lnMsg, 'err', 'Gespeichert, aber beim Umbenennen gab es einen Fehler: ' + ((r && (r.message || r.error)) || 'keine Antwort'));
     } catch (e) { msg(lnMsg, 'err', e.message); }
     btn.disabled = false;
   };
