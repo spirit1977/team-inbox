@@ -1186,13 +1186,29 @@
       bar.id = 'ti-bulk';
     }
     // Oben in Gmails Werkzeugleiste (neben Archivieren, Löschen …); sonst schwebend unten
+    if (bar.parentNode !== document.body) document.body.appendChild(bar);
     const host = [...document.querySelectorAll('div[gh="mtb"]')].find((x) => x.offsetParent !== null);
-    if (host) {
-      if (bar.parentNode !== host) host.appendChild(bar);
+    // rechts neben dem letzten sichtbaren Gmail-Knopf in derselben Zeile ausrichten
+    const btns = host ? [...host.querySelectorAll('[role="button"], [data-tooltip]')].filter((x) => {
+      const r = x.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && !x.closest('#ti-bulk');
+    }) : [];
+    if (btns.length) {
+      const first = btns[0].getBoundingClientRect();
+      // nur die linke Knopf-Gruppe (rechts stehen z. B. „1–50 von 300“ und die Blätter-Pfeile)
+      const row = btns.map((x) => x.getBoundingClientRect()).filter((r) => Math.abs(r.top - first.top) < 12).sort((a, b) => a.left - b.left);
+      let lastRight = row[0].right;
+      for (let i = 1; i < row.length; i++) {
+        if (row[i].left - lastRight > 80) break;
+        lastRight = Math.max(lastRight, row[i].right);
+      }
       bar.className = 'ti-bulk-inline';
+      bar.style.left = Math.round(lastRight + 16) + 'px';
+      bar.style.top = Math.round(first.top + first.height / 2) + 'px';
     } else {
-      if (bar.parentNode !== document.body) document.body.appendChild(bar);
       bar.className = 'ti-bulk-float';
+      bar.style.left = '';
+      bar.style.top = '';
     }
     if (bulkBusy) return;
     const sig = ids.length + '|' + team.length + '|' + me;

@@ -389,7 +389,7 @@ button.ti-tag:hover { filter: brightness(0.95); }
 
 /* Leiste für mehrere ausgewählte Mails – hell, im Team-Inbox-Grün */
 #ti-bulk { display: inline-flex; align-items: center; gap: 8px; font: 500 13px/20px "Google Sans", Roboto, Arial, sans-serif; color: #3b6400; white-space: nowrap; }
-#ti-bulk.ti-bulk-inline { margin-left: 12px; vertical-align: middle; height: 100%; }
+#ti-bulk.ti-bulk-inline { position: fixed; z-index: 990; transform: translateY(-50%); background: #fff; padding: 0 4px; }
 #ti-bulk.ti-bulk-float { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 2147483000;
   padding: 6px 10px 6px 14px; border-radius: 22px; background: #f1fae2; border: 1px solid #93d62e; box-shadow: 0 2px 8px rgba(60,64,67,.2); }
 #ti-bulk select { font: inherit; border: 1px solid #93d62e; border-radius: 16px; padding: 4px 10px; background: #f1fae2; color: #3b6400; cursor: pointer; height: 30px; }
