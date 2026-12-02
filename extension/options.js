@@ -523,6 +523,7 @@ function renderTemplates() {
       </div>
       <div class="sentence">
         <span class="lbl">Postfach</span><select data-k="inbox">${inboxOptions(t.inbox, 'alle Postfächer')}</select>
+        <span class="lbl">Betreff</span><input type="text" data-k="subject" placeholder="z. B. Ihre Anfrage zu PRE-FBA (wird bei neuen Mails eingesetzt)" value="${esc(t.subject || '')}">
       </div>
       <div class="rte-bar">
         <button data-cmd="bold" title="Fett"><b>F</b></button>
@@ -587,7 +588,10 @@ function renderTemplates() {
     };
     collapsible(card, 'tpl:' + i, {
       title: () => card.querySelector('[data-k=name]').value.trim() || 'Neue Vorlage',
-      sub: () => { const ib = (meta.inboxes || []).find((x) => x.address === tpls[i].inbox); return ib ? ib.name : 'alle Postfächer'; },
+      sub: () => {
+        const ib = (meta.inboxes || []).find((x) => x.address === tpls[i].inbox);
+        return [ib ? ib.name : 'alle Postfächer', tpls[i].subject ? `Betreff: ${tpls[i].subject}` : ''].filter(Boolean).join(' · ');
+      },
       watch: '[data-k]',
     });
     list.appendChild(card);
@@ -595,7 +599,7 @@ function renderTemplates() {
 }
 
 document.getElementById('addTpl').onclick = () => {
-  tpls.push({ name: '', text: '', inbox: '' });
+  tpls.push({ name: '', text: '', inbox: '', subject: '' });
   openCards.add('tpl:' + (tpls.length - 1));
   renderTemplates();
   const inputs = document.querySelectorAll('#tplList .card:last-child input[data-k="name"]');

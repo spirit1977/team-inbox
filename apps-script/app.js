@@ -54,11 +54,11 @@ const SHEETS = {
   },
   templates: {
     name: 'Vorlagen',
-    headers: ['Name', 'Text', 'Postfach'],
+    headers: ['Name', 'Text', 'Postfach', 'Betreff'],
     examples: [
       ['Danke – wir kümmern uns', 'Hallo {{KundeVorname}},\n\nvielen Dank für Ihre Nachricht. Wir kümmern uns darum und melden uns schnellstmöglich bei Ihnen.\n\nViele Grüße\n{{MeinName}}', ''],
     ],
-    widths: [220, 520, 180],
+    widths: [220, 520, 180, 260],
   },
 };
 
@@ -254,7 +254,7 @@ function route_(req) {
     case 'templatesSave': {
       const rows = (req.templates || []).slice(0, 200)
         .filter(t => String(t.name || '').trim() && String(t.text || '').trim())
-        .map(t => [String(t.name).trim().slice(0, 100), String(t.text).slice(0, 45000), String(t.inbox || '').trim().toLowerCase()]);
+        .map(t => [String(t.name).trim().slice(0, 100), String(t.text).slice(0, 45000), String(t.inbox || '').trim().toLowerCase(), String(t.subject || '').trim().slice(0, 250)]);
       writeRows_(SHEETS.templates, rows);
       return { templates: readTemplates_() };
     }
@@ -314,6 +314,7 @@ function readTemplates_() {
       name: String(r['Name']).trim(),
       text: String(r['Text']),
       inbox: String(r['Postfach'] || '').trim().toLowerCase(),
+      subject: String(r['Betreff'] || '').trim(),
     }))) || [];
 }
 

@@ -649,7 +649,88 @@
     const ok = document.execCommand && document.execCommand('insertHTML', false, html);
     if (!ok) editor.innerHTML = html + editor.innerHTML;
     editor.dispatchEvent(new Event('input', { bubbles: true }));
+    // Bei Antworten bleibt „Re: …“ stehen (sonst würde Gmail eine neue Unterhaltung daraus machen)
     if (cur.error) { cur.error = ''; renderPanel(); }
+  }
+
+  // ------------------------------------------------------------ Vorlagen im Fenster „Schreiben“ (neue Mail)
+
+  /** Fügt in jedes Gmail-Schreibfenster neben „Senden“ einen Knopf „Vorlage“ ein. */
+  function decorateComposers() {
+    if (!templates.length) return;
+    for (const subj of document.querySelectorAll('input[name="subjectbox"]')) {
+      const root = subj.closest('div[role="dialog"]') || subj.closest('.M9') || subj.closest('form')?.parentElement;
+      if (!root || root.querySelector('.ti-compose-tpl')) continue;
+      const btn = document.createElement('div');
+      btn.className = 'ti-compose-tpl';
+      btn.setAttribute('role', 'button');
+      btn.tabIndex = 0;
+      btn.title = 'Team-Inbox: Vorlage einfügen';
+      btn.textContent = 'Vorlage';
+      btn.onclick = (e) => { e.stopPropagation(); openComposeMenu(btn, root); };
+      const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
+      if (toolbar && toolbar.tagName === 'TR') {
+        const td = document.createElement('td');
+        td.className = 'ti-compose-td';
+        td.appendChild(btn);
+        const sendCell = toolbar.querySelector('td');
+        if (sendCell && sendCell.nextSibling) toolbar.insertBefore(td, sendCell.nextSibling); else toolbar.appendChild(td);
+      } else if (toolbar) {
+        toolbar.appendChild(btn);
+      } else {
+        subj.parentElement.appendChild(btn); // Rückfallebene: neben dem Betreff
+      }
+    }
+  }
+
+  function closeComposeMenu() {
+    const m = document.getElementById('ti-compose-menu');
+    if (m) m.remove();
+  }
+
+  function openComposeMenu(btn, root) {
+    if (document.getElementById('ti-compose-menu')) { closeComposeMenu(); return; }
+    const menu = document.createElement('div');
+    menu.id = 'ti-compose-menu';
+    for (const ev of ['keydown', 'keypress', 'keyup']) menu.addEventListener(ev, (e) => e.stopPropagation());
+    menu.innerHTML = `<div class="ti-cm-title">Vorlage einfügen</div>` + templates.map((t, i) => {
+      const ib = inboxOf(t.inbox);
+      return `<button class="ti-cm-item" data-i="${i}"><span>${esc(t.name)}</span>${ib ? `<span class="ti-cm-sub">${esc(ib.name)}</span>` : ''}</button>`;
+    }).join('');
+    document.body.appendChild(menu);
+    const r = btn.getBoundingClientRect();
+    const h = menu.offsetHeight;
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = (r.top - h - 6 > 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+    menu.querySelectorAll('.ti-cm-item').forEach((b) => {
+      b.onclick = () => { closeComposeMenu(); insertIntoCompose(templates[Number(b.dataset.i)], root); };
+    });
+    setTimeout(() => document.addEventListener('mousedown', function off(e) {
+      if (!e.target.closest('#ti-compose-menu')) { closeComposeMenu(); document.removeEventListener('mousedown', off, true); }
+    }, true), 0);
+  }
+
+  function insertIntoCompose(t, root) {
+    // Name des Empfängers (erster Empfänger) für {{KundeVorname}} / {{KundeName}}
+    const chip = root.querySelector('[email][name], [data-hovercard-id][data-name]');
+    const name = chip ? (chip.getAttribute('name') || chip.getAttribute('data-name') || '') : '';
+    const pseudoRecord = { from: name && !name.includes('@') ? `${name} <x>` : '' };
+    const rich = TIRichText.isHtml(t.text);
+    const filled = fillPlaceholders(t.text, pseudoRecord, rich);
+    const html = rich ? TIRichText.clean(filled) : TIRichText.textToHtml(filled);
+
+    const subj = root.querySelector('input[name="subjectbox"]');
+    if (subj && t.subject && subj.offsetParent !== null) {
+      subj.value = fillPlaceholders(t.subject, pseudoRecord, false);
+      subj.dispatchEvent(new Event('input', { bubbles: true }));
+      subj.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    const editor = root.querySelector('[contenteditable="true"][g_editable="true"], div[contenteditable="true"][role="textbox"]');
+    if (!editor) return;
+    editor.focus();
+    const ok = document.execCommand && document.execCommand('insertHTML', false, html);
+    if (!ok) editor.innerHTML = html + editor.innerHTML;
+    editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   // ------------------------------------------------------------ Posteingangsliste
@@ -665,6 +746,7 @@
       for (const r of data.records) for (const id of r.threadIds) map.set(id, r);
       listMap = map;
       decorateRows();
+      decorateComposers(); // Vorlagen sind jetzt geladen → „Vorlage“-Knopf in offene Schreibfenster
       // Wurde mir seit dem letzten Mal etwas Neues zugewiesen (oder weggenommen)? → Ordner/Posteingang sofort abgleichen
       const mine = data.records.filter((r) => r.assignee === me && statusOf(r) !== 'geschlossen').map((r) => r.key).sort().join('|');
       if (lastMine !== null && mine !== lastMine) requestSync(true);
@@ -951,6 +1033,7 @@
       sendPresence();
     }
     decorateRows();
+    decorateComposers();
     refreshList(false);
   }
 
