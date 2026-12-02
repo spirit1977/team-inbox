@@ -101,14 +101,22 @@ function doPost(e) {
 function respond_(raw) {
   let out;
   try {
-    out = { ok: true, data: route_(JSON.parse(raw || '{}')) };
+    const req = JSON.parse(raw || '{}');
+    out = { ok: true, data: route_(req) };
+    // Änderung merken → die anderen sehen per „ping“ sofort, dass sie neu laden sollen
+    if (CHANGING_ACTIONS_[req.action]) tryIt_(() => CacheService.getScriptCache().put('ti_ver', String(Date.now()), 21600));
   } catch (err) {
     out = { ok: false, error: (err && err.message) || String(err) };
   }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+const CHANGING_ACTIONS_ = { assign: 1, status: 1, addNote: 1, tag: 1, adminSetConfig: 1, adminSaveInbox: 1, adminRemoveInbox: 1, adminDeleteTag: 1, rulesSave: 1, templatesSave: 1 };
+
 function route_(req) {
+  // Ganz schnelle Abfrage „hat sich etwas geändert?“ – ohne Tabelle, nur Zwischenspeicher
+  if (req.action === 'ping') return { v: CacheService.getScriptCache().get('ti_ver') || '0' };
+
   const me = String(Session.getActiveUser().getEmail() || '').toLowerCase();
   if (!me) throw new Error('Benutzer unbekannt. Bitte die Team-Inbox in Gmail einmal aktivieren.');
 

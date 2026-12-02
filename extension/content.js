@@ -6,7 +6,8 @@
   // „Weitere E-Mail-Adresse hinzufügen“, Druckansicht oder „Original anzeigen“.
   if (/[?&](view|ui)=/.test(location.search) || window.top !== window) return;
 
-  const LIST_REFRESH_MS = 20 * 1000; // so schnell merkt man, dass einem etwas zugewiesen wurde
+  const LIST_REFRESH_MS = 60 * 1000; // Sicherheitsnetz – Änderungen kommen normalerweise per „ping“ viel schneller
+  const PING_MS = 4 * 1000;          // so oft wird kurz gefragt „hat sich im Team etwas geändert?“
 
   let team = [];
   let inboxes = [];
@@ -1231,6 +1232,21 @@
   observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', schedule);
   every(() => refreshList(false), LIST_REFRESH_MS);
+  // Schnelle Abfrage: nur wenn Gmail sichtbar ist (im Hintergrund bremst Chrome ohnehin)
+  let lastVer = null;
+  let pinging = false;
+  const ping = async () => {
+    if (pinging || configError || document.visibilityState !== 'visible') return;
+    pinging = true;
+    try {
+      const d = await api('ping');
+      if (lastVer !== null && d && d.v !== lastVer) refreshList(true);
+      lastVer = d ? d.v : lastVer;
+    } catch (e) { /* nächster Versuch in ein paar Sekunden */ }
+    pinging = false;
+  };
+  every(ping, PING_MS);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); refreshList(false); } });
   // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
   every(() => decorateComposers(), 1500);
 
