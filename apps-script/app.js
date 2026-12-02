@@ -538,6 +538,7 @@ function sync_(me, quick) {
     const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
     syncAssignments_(me, props, labels, ensureLabel, report, since);
+    addInboxCounts_(mine, report);
     report.quick = true;
     return report;
   }
@@ -614,6 +615,7 @@ function sync_(me, quick) {
     }, e => console.warn('Geschlossen nachsortieren: ' + e.message));
   }
   syncAssignments_(me, props, labels, ensureLabel, report, lastSync);
+  addInboxCounts_(mine, report);
   props.setProperty('ti_lastSyncAt', String(syncStarted));
 
   props.setProperty('ti_state', JSON.stringify(state));
@@ -915,6 +917,18 @@ function applyStatusChanges_(mine, lastSync) {
  * Ordner für „wer hat was offen“: pro Postfach und Person, z. B. „Team/Info/Mark von Fritschen“.
  * Mails ohne Team-Postfach (persönliche Mails, die jemand zugewiesen hat) landen unter „Team/Zugewiesen/<Person>“.
  */
+/** Anzahl Mails im Ordner „Team/<Postfach>“ (offene; geschlossene liegen unter „…/Geschlossen“). */
+function addInboxCounts_(mine, report) {
+  report.personCounts = report.personCounts || {};
+  const all = tryIt_(() => Gmail.Users.Labels.list('me').labels) || [];
+  mine.forEach(ib => {
+    const name = LABEL_PARENT + '/' + ib.name;
+    const l = all.find(x => x.name === name);
+    const full = l && tryIt_(() => Gmail.Users.Labels.get('me', l.id));
+    if (full) report.personCounts[name] = full.threadsTotal || 0;
+  });
+}
+
 function personLabelOf_(record, inboxes) {
   const who = labelNameOf_(record.assignee);
   const ib = inboxes.find(i => i.address === String(record.inbox || ''));

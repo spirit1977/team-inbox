@@ -981,8 +981,12 @@
       let path = '';
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
       const parts = path.split('/');
-      if (parts.length !== 3 || parts[0] !== 'Team' || parts[2] === 'Geschlossen') continue;
-      if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
+      if (parts[0] !== 'Team') continue;
+      const isInbox = parts.length === 2 && inboxes.some((i) => i.name === parts[1]);
+      if (!isInbox) {
+        if (parts.length !== 3 || parts[2] === 'Geschlossen') continue;
+        if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
+      } else if (!folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
       const n = counts[path] || 0;
       let badge = a.querySelector('.ti-navcount');
       if (!badge) {
@@ -992,7 +996,8 @@
       }
       const text = n ? `(${n})` : '';
       if (badge.textContent !== text) badge.textContent = text;
-      badge.title = n === 1 ? '1 offene Mail zugewiesen' : `${n} offene Mails zugewiesen`;
+      badge.title = isInbox ? `${n} offene Mail(s) im Postfach – die fette Zahl daneben sind die ungelesenen`
+        : (n === 1 ? '1 offene Mail zugewiesen' : `${n} offene Mails zugewiesen`);
       badge.hidden = !n;
     }
   }
