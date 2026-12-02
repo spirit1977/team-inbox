@@ -304,6 +304,14 @@
     return 0;
   }
 
+  /** Nächster Bereich ab der Mail nach außen, der selbst scrollt (dort sitzt der Scrollbalken). */
+  function scrollerOf(el) {
+    for (let e = el, i = 0; e && e !== document.body && i < 10; e = e.parentElement, i++) {
+      const oy = getComputedStyle(e).overflowY;
+      if ((oy === 'auto' || oy === 'scroll') && e.clientHeight < window.innerHeight) return e;
+    }
+    return el;
+  }
   function mainArea() {
     const h = visibleHeading();
     return (h && h.closest('div[role="main"]')) || document.querySelector('div[role="main"]');
@@ -330,7 +338,9 @@
     if (!sb) return;
     const visible = !!cur.threadId && !!visibleHeading();
     const main = mainArea();
-    const top = main ? Math.max(56, Math.round(main.getBoundingClientRect().top)) : 64;
+    // Der Bereich, der scrollt (mit Scrollbalken) – nur seine Position ist beim Scrollen fest
+    const area = main ? scrollerOf(main) : null;
+    const top = area ? Math.max(56, Math.round(area.getBoundingClientRect().top)) : 64;
     const inset = rightInset();
     sb.style.top = top + 'px';
     sb.style.maxHeight = Math.max(240, window.innerHeight - top - 16) + 'px'; // so hoch wie der Inhalt, nie über den Bildschirm
@@ -353,17 +363,17 @@
       pushedMain.style.marginRight = '';
       pushedMain = null;
     }
-    if (want && main && !pushedMain && main.dataset.tiNoPush !== '1') {
+    if (want && area && !pushedMain && main.dataset.tiNoPush !== '1') {
       const limit = window.innerWidth - inset - 6 - w - 6;
-      // Erst den Hauptbereich selbst, sonst die umgebenden Gmail-Bereiche zur Seite rücken (je nach Gmail-Ansicht)
-      let el = main;
+      // Den scrollenden Bereich (samt Scrollbalken) zur Seite rücken, sonst die umgebenden Gmail-Bereiche
+      let el = area;
       for (let i = 0; i < 4 && el && el !== document.body && !pushedMain; i++, el = el.parentElement) {
-        const before = main.getBoundingClientRect();
+        const before = area.getBoundingClientRect();
         const gap = Math.max(0, Math.round(before.right - limit));
         if (!gap) { pushedMain = el; pushedFor = main; pushedW = w; break; }
         const old = el.style.marginRight;
         el.style.marginRight = (parseFloat(getComputedStyle(el).marginRight) || 0) + gap + 'px';
-        const after = main.getBoundingClientRect();
+        const after = area.getBoundingClientRect();
         if (after.right <= limit + 4 && after.width > 300 && Math.abs(after.left - before.left) < 2) { pushedMain = el; pushedFor = main; pushedW = w; }
         else el.style.marginRight = old;
       }
