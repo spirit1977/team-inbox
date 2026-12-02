@@ -439,14 +439,23 @@ function rowValues_(row) {
 }
 
 function list_() {
+  // Nur, was gebraucht wird: alle offenen Mails + geschlossene der letzten 30 Tage (die Tabellen wachsen mit der Zeit)
+  const since = Date.now() - 30 * 24 * 3600 * 1000;
+  const rows = readTable_(SHEETS.assign).rows
+    .filter(r => normStatus_(r.status) !== STATUS_CLOSED || !(r.updatedAt instanceof Date) || r.updatedAt.getTime() > since)
+    .sort((a, b) => String(iso_(b.updatedAt)).localeCompare(String(iso_(a.updatedAt))))
+    .slice(0, 500);
+  const wantKey = {};
+  rows.forEach(r => { wantKey[String(r.key)] = true; });
   const counts = {};
   const byKey = {}; // Notizen und Verlauf gleich mitschicken → die Leiste kann alles sofort zeigen
   readTable_(SHEETS.notes).rows.forEach(n => {
+    if (!wantKey[String(n.key)]) return;
     if (n.type !== 'system') counts[n.key] = (counts[n.key] || 0) + 1;
     (byKey[n.key] = byKey[n.key] || []).push({ author: n.author, createdAt: iso_(n.createdAt), text: String(n.text), type: String(n.type || 'note') });
   });
   Object.keys(byKey).forEach(k => byKey[k].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
-  return readTable_(SHEETS.assign).rows
+  return rows
     .map(r => Object.assign(toRecord_(r, byKey[r.key] || []), { noteCount: counts[r.key] || 0 }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, 500);
@@ -848,10 +857,16 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // (Sonst landen z. B. Mails, die Gmail aus dem Spam zurückholt, bei allen im Posteingang.)
   // Ausnahme: Ich stehe selbst direkt als Empfänger in der Mail.
   inboxes.filter(ib => ib.skipInbox && ib.members.indexOf(me) >= 0).forEach(ib => {
-    const l = labels.find(x => x.name === LABEL_PARENT + '/' + ib.name);
-    if (!l) return;
-    const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id, 'INBOX'], maxResults: 100 }));
-    ((res && res.threads) || []).forEach(x => {
+    // Hauptordner, Personen-Ordner und „Geschlossen“ dieses Postfachs
+    const base = LABEL_PARENT + '/' + ib.name;
+    const own = labels.filter(x => x.name === base || x.name.indexOf(base + '/') === 0);
+    const seen = {};
+    const found = [];
+    own.forEach(l => {
+      const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id, 'INBOX'], maxResults: 100 }));
+      ((res && res.threads) || []).forEach(x => { if (!seen[x.id]) { seen[x.id] = true; found.push(x); } });
+    });
+    found.forEach(x => {
       if (inboxWanted[x.id]) return;
       const t = tryIt_(() => GmailApp.getThreadById(x.id));
       if (!t) return;
