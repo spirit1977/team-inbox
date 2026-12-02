@@ -6,7 +6,7 @@
   // „Weitere E-Mail-Adresse hinzufügen“, Druckansicht oder „Original anzeigen“.
   if (/[?&](view|ui)=/.test(location.search) || window.top !== window) return;
 
-  const LIST_REFRESH_MS = 60 * 1000;
+  const LIST_REFRESH_MS = 20 * 1000; // so schnell merkt man, dass einem etwas zugewiesen wurde
 
   let team = [];
   let inboxes = [];
@@ -138,8 +138,8 @@
     if (cur.threadId) listMap.set(cur.threadId, entry);
   }
 
-  function requestSync(force) {
-    send({ type: 'sync', force: !!force });
+  function requestSync(force, quick) {
+    send({ type: 'sync', force: !!force, quick: !!quick });
   }
   function syncFolders() { requestSync(false); }
 
@@ -158,6 +158,9 @@
 
   async function openThread(threadId) {
     cur = { threadId, record: null, loading: true, busy: false, error: '', pending: null, comment: '', tagOpen: false, tagQuery: '' };
+    // Sofort anzeigen, was wir aus der Liste schon wissen (Zuständig, Status, Tags) – Notizen kommen gleich nach
+    const known = listMap.get(threadId);
+    if (known) { cur.record = { ...known, notes: null }; cur.loading = false; }
     renderPanel();
     try {
       const data = await api('get', { threadId });
@@ -188,7 +191,7 @@
       storeInList(data.record);
       decorateRows();
       // Eigene Team-Ordner (Zugewiesen/…) gleich mitziehen
-      if (action === 'assign' || action === 'status') requestSync(true);
+      if (action === 'assign' || action === 'status') requestSync(true, true);
       return true;
     } catch (e) {
       if (cur.threadId === threadId) cur.error = e.message;
@@ -525,7 +528,8 @@
       ${cur.error ? `<div class="ti-sec ti-error">${esc(cur.error)}</div>` : ''}
 
       <div class="ti-sec ti-sec-notes">
-        <div class="ti-sec-title">Notizen${noteList.length ? ` <span class="ti-count">${noteList.length}</span>` : ''}</div>
+        <div class="ti-sec-title">Notizen${(r.notes === null ? r.noteCount : noteList.length) ? ` <span class="ti-count">${r.notes === null ? r.noteCount : noteList.length}</span>` : ''}</div>
+        ${r.notes === null ? '<div class="ti-muted" style="margin-bottom:8px">Notizen werden geladen …</div>' : ''}
         ${notes ? `<div class="ti-notes">${notes}</div>` : ''}
         <div class="ti-add">
           <textarea class="ti-note-input" rows="2" placeholder="Interne Notiz (nur fürs Team) …"></textarea>
@@ -955,7 +959,7 @@
       decorateNav();
       // Wurde mir seit dem letzten Mal etwas Neues zugewiesen (oder weggenommen)? → Ordner/Posteingang sofort abgleichen
       const mine = data.records.filter((r) => r.assignee === me && statusOf(r) !== 'geschlossen').map((r) => r.key).sort().join('|');
-      if (lastMine !== null && mine !== lastMine) requestSync(true);
+      if (lastMine !== null && mine !== lastMine) requestSync(true, true);
       lastMine = mine;
     } catch (e) {
       if (e.code === 'NOT_CONFIGURED' || e.code === 'AUTH') setConfigError(e.code);

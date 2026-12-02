@@ -104,7 +104,8 @@ let syncRunning = null;
 
 let syncAgain = false; // während eines laufenden Abgleichs kam eine neue Änderung → danach nochmal
 
-async function syncFolders(force) {
+async function syncFolders(force, quick) {
+  if (quick) return quickSync();
   const { lastSync = 0 } = await chrome.storage.local.get('lastSync');
   if (!force && Date.now() - lastSync < SYNC_INTERVAL_MS) return { ok: true, skipped: true };
   if (syncRunning) {
@@ -126,6 +127,27 @@ async function syncFolders(force) {
   return syncRunning;
 }
 
+/** Schneller Abgleich nur der Zuweisungen (nach Zuweisen/Status ändern) – dauert nur wenige Sekunden. */
+let quickRunning = null;
+let quickAgain = false;
+function quickSync() {
+  if (syncRunning) { syncAgain = true; return syncRunning; } // der volle Abgleich erledigt das mit
+  if (quickRunning) { quickAgain = true; return quickRunning; }
+  quickRunning = callApi({ action: 'sync', quick: true }).then(async (r) => {
+    if (r && r.ok) {
+      // Ergebnis mit dem letzten vollen Abgleich zusammenführen (z. B. „Senden als“-Status bleibt erhalten)
+      const { lastSyncResult } = await chrome.storage.local.get('lastSyncResult');
+      const prev = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data) || {};
+      await chrome.storage.local.set({ lastSyncResult: { ok: true, data: Object.assign({}, prev, r.data) } });
+    }
+    return r;
+  }).finally(() => {
+    quickRunning = null;
+    if (quickAgain) { quickAgain = false; quickSync(); }
+  });
+  return quickRunning;
+}
+
 // ------------------------------------------------------------ Nachrichten
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -135,7 +157,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true; // asynchrone Antwort
   }
   if (msg.type === 'sync') {
-    syncFolders(!!msg.force).then(sendResponse);
+    syncFolders(!!msg.force, !!msg.quick).then(sendResponse);
     return true;
   }
   if (msg.type === 'activate') {

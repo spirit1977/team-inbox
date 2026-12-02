@@ -190,7 +190,7 @@ function route_(req) {
       return { others: presence_(me, req) };
 
     case 'sync':
-      return sync_(me);
+      return sync_(me, !!req.quick);
 
     // ----- nur Admin
     case 'adminLoad':
@@ -486,13 +486,13 @@ function notify_(to, me, record, comment) {
  * - entfernt Label + Filter von Postfächern, in denen sie nicht mehr Mitglied ist
  * - pflegt das Label "Team/Mir zugewiesen"
  */
-function sync_(me) {
+function sync_(me, quick) {
   const props = PropertiesService.getUserProperties();
   const state = JSON.parse(props.getProperty('ti_state') || '{}');
   const report = { added: [], removed: [], assigned: 0 };
 
   let labels = Gmail.Users.Labels.list('me').labels || [];
-  const filters = (Gmail.Users.Settings.Filters.list('me').filter) || [];
+  const filters = quick ? [] : ((Gmail.Users.Settings.Filters.list('me').filter) || []);
 
   const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
   // Reine Übersichts-Ordner (Mir zugewiesen, Zugewiesen/<Person>) links anzeigen, an der Mail selbst aber
@@ -520,6 +520,15 @@ function sync_(me) {
 
   const inboxes = readInboxes_();
   const mine = inboxes.filter(ib => ib.members.indexOf(me) >= 0);
+
+  // Schneller Abgleich (z. B. direkt nach einer Zuweisung): nur Status und Zuweisungs-Ordner
+  if (quick) {
+    const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
+    report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
+    syncAssignments_(me, props, labels, ensureLabel, report, since);
+    report.quick = true;
+    return report;
+  }
 
   if (mine.length) ensureLabel(LABEL_PARENT);
 
@@ -1302,10 +1311,14 @@ function groupMembers_(address) {
 
 // ---------------------------------------------------------------- Tabelle
 
+let ssCache_ = null;
+const sheetCache_ = {};
 function ss_() {
+  if (ssCache_) return ssCache_; // pro Aufruf nur einmal öffnen (spart spürbar Zeit)
   const id = SPREADSHEET_ID || PropertiesService.getScriptProperties().getProperty('spreadsheetId');
   if (!id) throw new Error('Die Team-Inbox ist noch nicht eingerichtet: Bitte im Apps-Script-Editor einmal "setup" ausführen.');
-  return SpreadsheetApp.openById(id);
+  ssCache_ = SpreadsheetApp.openById(id);
+  return ssCache_;
 }
 
 /** Alle im Team brauchen Bearbeitungsrechte an der Tabelle – das erledigen wir automatisch. */
@@ -1321,6 +1334,11 @@ function shareSheetWithTeam_(emails, warnings) {
 }
 
 function sheet_(def) {
+  if (sheetCache_[def.name]) return sheetCache_[def.name];
+  sheetCache_[def.name] = sheetUncached_(def);
+  return sheetCache_[def.name];
+}
+function sheetUncached_(def) {
   const ss = ss_();
   let sh = ss.getSheetByName(def.name);
   if (!sh) {
