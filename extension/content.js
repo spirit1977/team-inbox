@@ -12,6 +12,7 @@
   let team = [];
   let inboxes = [];
   let labelNames = {}; // Kurznamen der Personen in den Gmail-Ordnern
+  let root = 'Team';    // Name des Hauptordners (in den Optionen änderbar)
   let folderCounts = null; // vom letzten Abgleich: wie viele Mails wirklich in den Personen-Ordnern liegen
   let allTags = [];
   let templates = [];
@@ -100,6 +101,7 @@
     if (data && data.team) team = data.team;
     if (data && data.inboxes) inboxes = data.inboxes;
     if (data && data.labelNames) labelNames = data.labelNames;
+    if (data && data.rootLabel) root = String(data.rootLabel);
     if (data && data.tags) allTags = data.tags;
     if (data && data.templates) templates = data.templates;
     if (data && data.me) me = String(data.me).toLowerCase();
@@ -214,14 +216,14 @@
   function folderOf(rec) {
     if (!rec || statusOf(rec) === 'geschlossen') return '';
     const ib = inboxOf(rec.inbox);
-    if (!rec.assignee) return ib ? 'Team/' + ib.name : '';
+    if (!rec.assignee) return ib ? root + '/' + ib.name : '';
     return personFolder(rec.assignee, ib);
   }
   function personFolder(email, ib) {
     email = String(email || '').toLowerCase();
     const who = (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
-    if (!ib) return 'Team/Zugewiesen/' + who;
-    return 'Team/' + ib.name + (email === me ? '/Meine' : '/Kollegen/' + who);
+    if (!ib) return root + '/Zugewiesen/' + who;
+    return root + '/' + ib.name + (email === me ? '/Meine' : '/Kollegen/' + who);
   }
   function adjustFolderCounts(before, after) {
     if (!folderCounts) return;
@@ -533,13 +535,14 @@
     if (!box) return;
     const clean = (t) => String(t || '').replace(/[×✕✖⨯]/g, '').trim();
     // Gmail kennzeichnet Label-Chips und ihre „×“ oft mit dem Label-Namen in name/title/aria-label
-    for (const el of box.querySelectorAll('[name^="Team/"], [title*="Team/"], [aria-label*="Team/"], [data-tooltip*="Team/"]')) {
+    const r0 = CSS.escape(root + '/');
+    for (const el of box.querySelectorAll(`[name^="${r0}"], [title*="${r0}"], [aria-label*="${r0}"], [data-tooltip*="${r0}"]`)) {
       if (el !== h && !el.contains(h) && !el.closest('#ti-chip')) el.style.display = 'none';
     }
     for (const el of box.querySelectorAll('*')) {
       if (el.childElementCount || el.closest('#ti-chip')) continue;
       const text = clean(el.textContent);
-      if (!/^Team\//.test(text)) continue;
+      if (text.indexOf(root + '/') !== 0) continue;
       let chip = el;
       while (chip.parentElement && chip.parentElement !== box && clean(chip.parentElement.textContent) === text) chip = chip.parentElement;
       if (chip === h || chip.contains(h)) continue;
@@ -1098,7 +1101,7 @@
    * Die fette Zahl rechts daneben ist Gmails eigene Zahl der ungelesenen.
    */
   function decorateNav() {
-    const links = document.querySelectorAll('a[href*="#label/Team%2F"], a[href*="#label/Team/"]');
+    const links = [...document.querySelectorAll('a[href*="#label/"]')];
     if (!links.length) return;
     let counts = folderCounts;
     if (!counts) { // Fallback, bis der erste Abgleich da ist: aus der Liste zählen
@@ -1116,7 +1119,7 @@
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
       const parts = path.split('/');
       // Ordner mit Zahl: Team/<Postfach>, …/Meine, …/Kollegen/<Name>, Team/Zugewiesen/<Name>
-      if (parts[0] !== 'Team') continue;
+      if (parts[0] !== root) continue;
       const ibName = inboxes.some((i) => i.name === parts[1]);
       const isInbox = parts.length === 2 && ibName;
       const isPerson = (ibName && parts.length === 3 && parts[2] === 'Meine') ||
@@ -1155,7 +1158,7 @@
       for (const r of data.records) for (const id of r.threadIds) map.set(id, r);
       listMap = map;
       // Für den nächsten Gmail-Start merken → Leiste ist dann sofort da
-      store('local', 'set', { tiListCache: { at: Date.now(), records: data.records, meta: { me: data.me, team: data.team, inboxes: data.inboxes, tags: data.tags, labelNames: data.labelNames, templates: data.templates } } });
+      store('local', 'set', { tiListCache: { at: Date.now(), records: data.records, meta: { me: data.me, team: data.team, inboxes: data.inboxes, tags: data.tags, labelNames: data.labelNames, rootLabel: data.rootLabel, templates: data.templates } } });
       decorateRows();
       decorateComposers(); // Vorlagen sind jetzt geladen → „Vorlage“-Knopf in offene Schreibfenster
       decorateNav();

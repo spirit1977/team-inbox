@@ -80,6 +80,10 @@
     .convert p { color: #174ea6; margin: 6px 0; }
     .convert ul { margin: 6px 0; padding-left: 20px; }
     .convert .warnline { color: #8c4a00; }
+    .swatches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .sw { cursor: pointer; } .sw input { display: none; }
+    .sw span { display: block; width: 22px; height: 22px; border-radius: 50%; box-sizing: border-box; }
+    .sw input:checked + span { outline: 2px solid #1a73e8; outline-offset: 2px; }
     .lnames { display: grid; grid-template-columns: 1fr; gap: 8px; }
     .lname { display: grid; grid-template-columns: 1fr 200px; gap: 12px; align-items: center; }
     .cl { display: grid; grid-template-columns: 62px 86px 1fr; gap: 4px 10px; font-size: 13px; margin-top: 10px; }
@@ -133,12 +137,13 @@
   <section id="admin" hidden>
     <h2>Team-Postfächer</h2>
     <p>Gemeinsame Adressen wie info@ oder fulfillment@. Wer angehakt ist, bekommt die Mails und sieht links in Gmail
-      den Ordner <b>Team/&lt;Name&gt;</b>. Änderungen erscheinen bei den anderen innerhalb von ca. 5 Minuten.</p>
+      einen eigenen Ordner für das Postfach. Änderungen erscheinen bei den anderen innerhalb von ca. 5 Minuten.</p>
     <div id="inboxes"></div>
     <div class="row">
       <button id="addInbox">+ Postfach hinzufügen</button>
       <button id="reload">Neu laden</button>
     </div>
+    <div id="rootNameBox"></div>
     <div id="labelNamesBox"></div>
     <div id="adminMsg" class="msg"></div>
   </section>

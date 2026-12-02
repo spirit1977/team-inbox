@@ -16,14 +16,27 @@ const SPREADSHEET_ID = '';
 // Soll die zugewiesene Person eine kurze Info-Mail bekommen?
 const SEND_NOTIFICATIONS = true;
 
-const LABEL_PARENT = 'Team';
-const LABEL_ASSIGNED = 'Team/Mir zugewiesen';
+// Name des Hauptordners – in den Optionen änderbar (Standard „Team“)
+const LABEL_PARENT = rootLabel_();
+const LABEL_ASSIGNED = LABEL_PARENT + '/Mir zugewiesen';
 // Ordner je Team-Postfach: „Team/<Postfach>“ (noch nicht übernommen) mit den Unterordnern
 // „Meine“, „Kollegen/<Name>“ (nur wenn vorhanden) und „Geschlossen“.
-const OLD_INBOXES = 'Team/Postfächer';      // Zwischenstand vom 02.12. – wird automatisch zurückgebaut
-const OLD_MINE = 'Team/Meine';
-const OLD_COLLEAGUES = 'Team/Kollegen';
-const LABEL_BY_PERSON = 'Team/Zugewiesen'; // darunter ein Ordner je Person mit offenen Zuweisungen
+const OLD_INBOXES = LABEL_PARENT + '/Postfächer';   // Zwischenstand vom 02.12. – wird automatisch zurückgebaut
+const OLD_MINE = LABEL_PARENT + '/Meine';
+const OLD_COLLEAGUES = LABEL_PARENT + '/Kollegen';
+const LABEL_BY_PERSON = LABEL_PARENT + '/Zugewiesen'; // persönliche Mails: ein Ordner je Person
+
+function rootLabel_() {
+  const v = String(PropertiesService.getScriptProperties().getProperty('rootLabel') || '').trim();
+  return v || 'Team';
+}
+
+// Farben, die Gmail für Labels erlaubt (Hintergrund, Schrift)
+const LABEL_COLORS = {
+  blau: ['#4a86e8', '#ffffff'], gruen: ['#16a766', '#ffffff'], mint: ['#43d692', '#000000'], gelb: ['#fad165', '#000000'],
+  orange: ['#ffad47', '#000000'], rot: ['#fb4c2f', '#ffffff'], rosa: ['#f691b3', '#000000'], lila: ['#a479e2', '#ffffff'],
+  tuerkis: ['#2da2bb', '#ffffff'], grau: ['#999999', '#ffffff'], schwarz: ['#000000', '#ffffff'],
+};
 const SYSTEM_AUTHOR = 'Team-Inbox';          // Autor automatischer Verlaufseinträge
 
 // Status einer Mail
@@ -45,7 +58,7 @@ const SHEETS = {
   assign:  { name: 'Zuweisungen', headers: ['key', 'subject', 'from', 'assignee', 'status', 'threadIds', 'createdAt', 'updatedAt', 'updatedBy', 'inbox', 'tags', 'statusAt'] },
   notes:   { name: 'Notizen',     headers: ['key', 'author', 'createdAt', 'text', 'type'] },
   team:    { name: 'Team',        headers: ['email', 'name', 'lastSeen'] },
-  inboxes: { name: 'Postfaecher', headers: ['address', 'name', 'members', 'skipInbox', 'updatedAt'] },
+  inboxes: { name: 'Postfaecher', headers: ['address', 'name', 'members', 'skipInbox', 'updatedAt', 'color'] },
   tags:    { name: 'Tags',        headers: ['name', 'createdBy', 'createdAt'] },
   // Diese beiden Blätter pflegt der Admin direkt in der Tabelle (deshalb deutsche Spaltennamen)
   rules: {
@@ -328,6 +341,10 @@ function route_(req) {
 
     case 'adminSetConfig':
       requireAdmin_(me);
+      if (req.rootLabel !== undefined) {
+        const v = String(req.rootLabel || '').replace(/[\/\\]/g, '-').trim().slice(0, 40);
+        PropertiesService.getScriptProperties().setProperty('rootLabel', v || 'Team');
+      }
       if (req.extensionUrl !== undefined) PropertiesService.getScriptProperties().setProperty('extensionUrl', String(req.extensionUrl || '').trim());
       if (req.labelNames) {
         const clean = {};
@@ -355,6 +372,7 @@ function meta_(me) {
     tags: readTags_(),
     templates: readTemplates_(),
     labelNames: labelNames_(),
+    rootLabel: LABEL_PARENT,
   };
 }
 
@@ -595,6 +613,17 @@ function sync_(me, quick) {
   const report = { added: [], removed: [], assigned: 0 };
 
   let labels = Gmail.Users.Labels.list('me').labels || [];
+
+  // Hauptordner wurde in den Optionen umbenannt → alle eigenen Ordner mitnehmen (Mails und Filter bleiben erhalten)
+  const prevRoot = props.getProperty('ti_root') || 'Team';
+  if (prevRoot !== LABEL_PARENT) {
+    labels.filter(l => l.name === prevRoot || l.name.indexOf(prevRoot + '/') === 0).forEach(l => {
+      const name = LABEL_PARENT + l.name.slice(prevRoot.length);
+      if (!labels.some(x => x.name === name)) tryIt_(() => Gmail.Users.Labels.patch({ name: name }, 'me', l.id));
+    });
+    labels = Gmail.Users.Labels.list('me').labels || [];
+  }
+  props.setProperty('ti_root', LABEL_PARENT);
   const filters = quick ? [] : ((Gmail.Users.Settings.Filters.list('me').filter) || []);
 
   const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
@@ -655,6 +684,15 @@ function sync_(me, quick) {
         Gmail.Users.Labels.remove('me', oldClosed.id);
       }
       if (cur && cur.labelListVisibility === 'labelHide') Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelShow' }, 'me', cur.id);
+    });
+    // Farbe aus den Optionen für den Postfach-Ordner und alle Unterordner
+    if (ib.color && LABEL_COLORS[ib.color]) tryIt_(() => {
+      const [bg, fg] = LABEL_COLORS[ib.color];
+      labels.filter(l => l.name === labelName || l.name.indexOf(labelName + '/') === 0).forEach(l => {
+        if (l.color && l.color.backgroundColor === bg && l.color.textColor === fg) return;
+        const upd = tryIt_(() => Gmail.Users.Labels.patch({ name: l.name, color: { backgroundColor: bg, textColor: fg } }, 'me', l.id));
+        if (upd) labels = labels.filter(x => x.id !== upd.id).concat([upd]);
+      });
     });
     const query = inboxQuery_(ib.address);
     const removeIds = ib.skipInbox ? ['INBOX'] : [];
@@ -1367,7 +1405,7 @@ function sendAsStatus_(me, mine) {
 // ---------------------------------------------------------------- Willkommens-Mail
 
 function config_() {
-  return { extensionUrl: PropertiesService.getScriptProperties().getProperty('extensionUrl') || '', labelNames: labelNames_() };
+  return { extensionUrl: PropertiesService.getScriptProperties().getProperty('extensionUrl') || '', labelNames: labelNames_(), rootLabel: rootLabel_() };
 }
 
 /** Kurznamen für die Gmail-Ordner (z. B. „Mark“ statt „Mark von Fritschen“), vom Admin in den Optionen festgelegt. */
@@ -1500,7 +1538,7 @@ function adminLoad_() {
       members = live.filter(m => teamEmails.indexOf(m) >= 0);
       others = live.filter(m => teamEmails.indexOf(m) < 0);
     }
-    return { address: ib.address, name: ib.name, skipInbox: ib.skipInbox, members: members, otherMembers: others, kind: kind };
+    return { address: ib.address, name: ib.name, skipInbox: ib.skipInbox, color: ib.color, members: members, otherMembers: others, kind: kind };
   });
 
   const seen = {};
@@ -1570,7 +1608,8 @@ function adminSaveInbox_(req, me) {
   withLock_(() => {
     const t = readTable_(SHEETS.inboxes);
     const existing = t.rows.find(r => String(r.address).toLowerCase() === address);
-    const values = [address, safe_(name), '|' + wanted.join('|') + '|', req.skipInbox ? 'ja' : 'nein', new Date()];
+    const color = LABEL_COLORS[String(req.color || '')] ? String(req.color) : (existing ? String(existing.color || '') : '');
+    const values = [address, safe_(name), '|' + wanted.join('|') + '|', req.skipInbox ? 'ja' : 'nein', new Date(), color];
     if (existing) t.sh.getRange(existing._row, 1, 1, values.length).setValues([values]);
     else t.sh.appendRow(values);
   });
@@ -1775,6 +1814,7 @@ function readInboxes_() {
       name: String(r.name || '').trim() || String(r.address).split('@')[0],
       members: String(r.members || '').split('|').filter(Boolean).map(m => m.toLowerCase()),
       skipInbox: r.skipInbox === true || String(r.skipInbox).toLowerCase() === 'ja',
+      color: LABEL_COLORS[String(r.color || '')] ? String(r.color) : '',
     }));
 }
 

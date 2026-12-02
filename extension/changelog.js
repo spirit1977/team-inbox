@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.56', '02.12.2026', 'Hauptordner umbenennbar und Ordnerfarbe je Postfach (in den Optionen)'],
   ['2.5.55', '02.12.2026', 'Ordner je Postfach: Meine, Kollegen (nur wenn dort etwas liegt) und Geschlossen'],
   ['2.5.54', '02.12.2026', 'Ordner Meine / Kollegen / Postfächer (Zwischenstand)'],
   ['2.5.53', '02.12.2026', 'Zuweisen nur an Mitglieder des jeweiligen Team-Postfachs; Postfach wird zuverlässiger erkannt'],

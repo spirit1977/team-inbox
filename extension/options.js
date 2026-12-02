@@ -218,7 +218,44 @@ function renderInboxes() {
     inboxesEl.innerHTML = '<p>Noch keine Team-Postfächer. Klicke auf „+ Postfach hinzufügen“.</p>';
   }
   admin.inboxes.forEach((ib) => inboxesEl.appendChild(inboxCard(ib, false)));
+  renderRootName();
   renderLabelNames();
+}
+
+/** Name des Hauptordners in Gmail (Standard „Team“). */
+function renderRootName() {
+  const box = document.getElementById('rootNameBox');
+  const card = document.createElement('div');
+  card.className = 'inbox';
+  card.innerHTML = `
+    <p style="margin:0 0 10px">Unter diesem Ordner stehen links in Gmail alle Team-Postfächer. Eine Änderung wird bei allen automatisch übernommen –
+      Mails, Unterordner und Filter bleiben erhalten.</p>
+    <div class="row" style="margin-top:0"><input type="text" class="rootName" maxlength="40" style="flex:1" value="${esc(rootName())}" placeholder="Team">
+      <button class="primary rootSave">Speichern</button></div>
+    <div class="msg" id="rootMsg"></div>`;
+  card.querySelector('.rootSave').onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    const v = card.querySelector('.rootName').value.trim().replace(/[\/\\]/g, '-');
+    const out = card.querySelector('#rootMsg');
+    if (!v) return msg(out, 'err', 'Bitte einen Namen eintragen, z. B. „Team“ oder „emoose“.');
+    btn.disabled = true;
+    try {
+      const res = await api('adminSetConfig', { rootLabel: v });
+      if (!res.config || !res.config.rootLabel) { btn.disabled = false; return msg(out, 'warn', 'Das Script lädt gerade die neue Version – bitte in 2 Minuten noch einmal speichern.'); }
+      admin.config = res.config;
+      const sub = card.querySelector('.card-toggle .s');
+      if (sub) sub.textContent = '„' + rootName() + '“';
+      msg(out, 'info', 'Gespeichert. Deine Ordner werden jetzt umbenannt …');
+      const r = await send({ type: 'sync', force: true });
+      msg(out, r && r.ok ? 'ok' : 'err', r && r.ok
+        ? `Fertig – der Hauptordner heißt jetzt „${res.config.rootLabel}“. Bitte Gmail neu laden (F5). Bei den Kollegen passiert es in den nächsten Minuten von selbst.`
+        : 'Gespeichert, aber beim Umbenennen gab es einen Fehler: ' + ((r && (r.message || r.error)) || 'keine Antwort'));
+    } catch (e) { msg(out, 'err', e.message); }
+    btn.disabled = false;
+  };
+  box.innerHTML = '';
+  box.appendChild(card);
+  collapsible(card, 'rootname', { title: () => 'Name des Hauptordners', sub: () => '„' + rootName() + '“' });
 }
 
 /** Kurznamen der Personen für die Gmail-Ordner (z. B. „Team/Info/Mark“ statt „Team/Info/Mark von Fritschen“). */
@@ -269,6 +306,15 @@ function renderLabelNames() {
   });
 }
 
+// Farben, die Gmail für Labels erlaubt (gleiche Liste wie im Script)
+const COLORS = {
+  blau: ['#4a86e8', '#ffffff', 'Blau'], gruen: ['#16a766', '#ffffff', 'Grün'], mint: ['#43d692', '#000000', 'Mint'],
+  gelb: ['#fad165', '#000000', 'Gelb'], orange: ['#ffad47', '#000000', 'Orange'], rot: ['#fb4c2f', '#ffffff', 'Rot'],
+  rosa: ['#f691b3', '#000000', 'Rosa'], lila: ['#a479e2', '#ffffff', 'Lila'], tuerkis: ['#2da2bb', '#ffffff', 'Türkis'],
+  grau: ['#999999', '#ffffff', 'Grau'], schwarz: ['#000000', '#ffffff', 'Schwarz'],
+};
+const rootName = () => (admin && admin.config && admin.config.rootLabel) || 'Team';
+
 function inboxCard(ib, isNew) {
   const card = document.createElement('div');
   card.className = 'inbox';
@@ -276,7 +322,7 @@ function inboxCard(ib, isNew) {
   const kindText = isNew ? 'Neues Postfach' : (KIND_TEXT[kind.type] || '') + (kind.of ? ` (${kind.of})` : '');
   card.innerHTML = `
     <div class="grid">
-      <div><label>Name des Ordners (erscheint als „Team/…“)</label>
+      <div><label>Name des Ordners (erscheint als „${esc(rootName())}/…“)</label>
         <input type="text" class="name" placeholder="z. B. Info" value="${esc(ib.name || '')}"></div>
       <div><label>E-Mail-Adresse</label>
         <input type="email" class="address" placeholder="z. B. info@${esc(admin.domain)}" value="${esc(ib.address || '')}" ${isNew ? '' : 'readonly'}></div>
@@ -290,6 +336,11 @@ function inboxCard(ib, isNew) {
             ${t.setUp ? '<span class="ok-dot">● aktiv</span>' : '<span class="no-dot">● noch nicht aktiviert</span>'}</span></span></label>`).join('')}
     </div>
     ${(ib.otherMembers || []).length ? `<div class="sub" style="margin-top:8px">Weitere Mitglieder der Gruppe (werden nicht verändert): ${esc(ib.otherMembers.join(', '))}</div>` : ''}
+    <div class="sub" style="margin-top:12px"><b>Farbe des Ordners in Gmail</b></div>
+    <div class="swatches">
+      <label class="sw" title="Keine Farbe"><input type="radio" name="col-${esc(ib.address || 'neu')}" value="" ${!ib.color ? 'checked' : ''}><span style="background:#fff;border:1px dashed #9aa0a6"></span></label>
+      ${Object.keys(COLORS).map((k) => `<label class="sw" title="${esc(COLORS[k][2])}"><input type="radio" name="col-${esc(ib.address || 'neu')}" value="${k}" ${ib.color === k ? 'checked' : ''}><span style="background:${COLORS[k][0]}"></span></label>`).join('')}
+    </div>
     <label class="opt"><input type="checkbox" class="skip" ${ib.skipInbox !== false ? 'checked' : ''}>
       <span>Nur im Ordner zeigen, nicht zusätzlich im persönlichen Posteingang<br>
         <span class="sub">Zugewiesene Mails landen trotzdem im Posteingang der zuständigen Person.</span></span></label>
@@ -322,6 +373,7 @@ function inboxCard(ib, isNew) {
       name: nameVal,
       members: [...card.querySelectorAll('.members input:checked')].map((i) => i.value),
       skipInbox: card.querySelector('.skip').checked,
+      color: (card.querySelector('.swatches input:checked') || {}).value || '',
       sendWelcome: card.querySelector('.welcome').checked,
       convertAlias: card.dataset.convert === '1',
       webAppUrl: currentUrl,
