@@ -73,7 +73,10 @@ async function refreshStatus() {
     if (d.isAdmin) {
       loadRules();
       document.getElementById('deploySec').hidden = false;
-      if (d.sheetUrl) document.getElementById('sheetLink').innerHTML = `Alle Daten liegen in der Tabelle <a href="${esc(d.sheetUrl)}" target="_blank">„Team-Inbox Daten“</a>.`;
+      if (d.sheetUrl) document.getElementById('sheetLink').innerHTML = `Alle Daten liegen in der Tabelle <a href="${esc(d.sheetUrl)}" target="_blank">„Team-Inbox Daten“</a>.` +
+        (d.backup && d.backup.at
+          ? ` Tägliche Sicherungskopie: <a href="${esc(d.backup.url)}" target="_blank">„Team-Inbox Daten – Sicherung“</a> (zuletzt ${esc(new Date(d.backup.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }))}).`
+          : ' Eine tägliche Sicherungskopie wird beim nächsten Abgleich automatisch angelegt.');
       loadAdmin();
     }
   } catch (e) {

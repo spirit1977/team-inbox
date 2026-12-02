@@ -145,7 +145,11 @@ function route_(req) {
   switch (req.action) {
     case 'whoami': {
       const admin = isAdmin_(me);
-      return Object.assign(meta_(me), { isAdmin: admin, sheetUrl: admin ? ss_().getUrl() : '' });
+      return Object.assign(meta_(me), {
+        isAdmin: admin,
+        sheetUrl: admin ? ss_().getUrl() : '',
+        backup: admin ? backupInfo_() : null,
+      });
     }
 
     case 'get':
@@ -224,6 +228,7 @@ function route_(req) {
       return { others: presence_(me, req) };
 
     case 'sync':
+      if (!req.quick && isAdmin_(me)) tryIt_(backupDaily_, e => console.warn('Sicherung: ' + e.message));
       return sync_(me, !!req.quick);
 
     // ----- nur Admin
@@ -1555,6 +1560,43 @@ function groupMembers_(address) {
 
 let ssCache_ = null;
 const sheetCache_ = {};
+/**
+ * Tägliche Sicherungskopie aller Daten in eine zweite Tabelle „Team-Inbox Daten – Sicherung“ (im Drive des Admins).
+ * Läuft automatisch einmal am Tag beim Abgleich des Admins. Wird die Haupttabelle gelöscht, ist dort alles noch da.
+ */
+function backupDaily_() {
+  const props = PropertiesService.getScriptProperties();
+  const last = Number(props.getProperty('backupAt')) || 0;
+  if (Date.now() - last < 23 * 3600 * 1000) return;
+  let target = null;
+  const id = props.getProperty('backupId');
+  if (id) target = tryIt_(() => SpreadsheetApp.openById(id));
+  if (!target) {
+    target = SpreadsheetApp.create('Team-Inbox Daten – Sicherung');
+    props.setProperty('backupId', target.getId());
+  }
+  const src = ss_();
+  Object.keys(SHEETS).forEach(k => {
+    const name = SHEETS[k].name;
+    const from = src.getSheetByName(name);
+    if (!from) return;
+    // Texte, die wie Formeln aussehen (=, +, -, @), als reinen Text sichern
+    const values = from.getDataRange().getValues().map(row => row.map(v => (typeof v === 'string' && /^[=+\-@]/.test(v)) ? "'" + v : v));
+    const to = target.getSheetByName(name) || target.insertSheet(name);
+    to.clearContents();
+    if (values.length && values[0].length) to.getRange(1, 1, values.length, values[0].length).setValues(values);
+  });
+  const first = target.getSheetByName('Sheet1') || target.getSheetByName('Tabellenblatt1');
+  if (first && target.getSheets().length > 1) tryIt_(() => target.deleteSheet(first));
+  props.setProperty('backupAt', String(Date.now()));
+}
+function backupInfo_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('backupId');
+  const at = Number(props.getProperty('backupAt')) || 0;
+  return id ? { url: 'https://docs.google.com/spreadsheets/d/' + id + '/edit', at: at ? new Date(at).toISOString() : '' } : null;
+}
+
 function ss_() {
   if (ssCache_) return ssCache_; // pro Aufruf nur einmal öffnen (spart spürbar Zeit)
   const id = SPREADSHEET_ID || PropertiesService.getScriptProperties().getProperty('spreadsheetId');

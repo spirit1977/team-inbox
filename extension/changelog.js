@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.46', '02.12.2026', 'Tägliche automatische Sicherungskopie der Daten'],
   ['2.5.45', '02.12.2026', 'Änderungsprotokoll in den Optionen'],
   ['2.5.44', '02.12.2026', 'Team-Mails nur noch von der Team-Adresse beantworten (sonst ist Senden gesperrt); im privaten Gmail unsichtbar'],
   ['2.5.43', '02.12.2026', 'Zuweisung sofort sichtbar: Personen-Ordner gibt es dauerhaft, Zahlen springen sofort um'],
