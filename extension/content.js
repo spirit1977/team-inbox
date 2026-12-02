@@ -192,6 +192,24 @@
     return r;
   }
 
+  /** Ordner-Zahlen links sofort anpassen (der Abgleich bestätigt sie gleich danach). */
+  function folderOf(rec) {
+    if (!rec || statusOf(rec) === 'geschlossen') return '';
+    const ib = inboxOf(rec.inbox);
+    if (!rec.assignee) return ib ? 'Team/' + ib.name : '';
+    return 'Team/' + (ib ? ib.name : 'Zugewiesen') + '/' + (labelNames[String(rec.assignee).toLowerCase()] || nameOf(rec.assignee)).replace(/[\/\\]/g, '-');
+  }
+  function adjustFolderCounts(before, after) {
+    if (!folderCounts) return;
+    const a = folderOf(before);
+    const b = folderOf(after);
+    if (a === b) return;
+    folderCounts = { ...folderCounts };
+    if (a) folderCounts[a] = Math.max(0, (folderCounts[a] || 0) - 1);
+    if (b) folderCounts[b] = (folderCounts[b] || 0) + 1;
+    decorateNav();
+  }
+
   function mutate(action, extra) {
     if (!cur.record) return Promise.resolve(false);
     const threadId = cur.threadId;
@@ -200,6 +218,7 @@
     cur.error = '';
     if (optimistic) {
       cur.record = applyLocal(cur.record, action, extra);
+      adjustFolderCounts(before, cur.record);
       storeInList(cur.record);
       decorateRows();
     } else {
@@ -224,7 +243,7 @@
       } catch (e) {
         if (cur.threadId === threadId) {
           cur.error = e.message;
-          if (optimistic) { cur.record = before; storeInList(before); }
+          if (optimistic) { adjustFolderCounts(cur.record, before); cur.record = before; storeInList(before); }
         }
         return false;
       } finally {

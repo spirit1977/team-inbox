@@ -177,7 +177,7 @@ function route_(req) {
         tryIt_(() => forwardToAssignee_(me, assignee, req.threadId, record, comment), e => console.warn('Weiterleiten: ' + e.message));
       }
       // Selbst übernommen → sofort in den eigenen Posteingang und Ordner legen (ohne auf den Abgleich zu warten)
-      if (assignee === me && req.threadId) tryIt_(() => inboxNow_(me, req.threadId, record), e => console.warn('Sofort einsortieren: ' + e.message));
+      if (req.threadId) tryIt_(() => applyAssignmentNow_(me, req.threadId, record), e => console.warn('Sofort einsortieren: ' + e.message));
       return { record: record };
     }
 
@@ -738,6 +738,15 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const names = {};
   Object.keys(wanted).forEach(n => { names[n] = true; });
   labels.forEach(l => { if (isPersonLabel_(l.name, inboxes)) names[l.name] = true; });
+  // Für jedes Mitglied meiner Postfächer gibt es den Personen-Ordner immer (auch leer) –
+  // so muss Gmail bei einer Zuweisung keinen neuen Ordner anzeigen, das wäre langsam
+  const keep = {};
+  inboxes.filter(ib => ib.members.indexOf(me) >= 0).forEach(ib => ib.members.forEach(m => {
+    const n = LABEL_PARENT + '/' + ib.name + '/' + labelNameOf_(m);
+    keep[n] = true;
+    names[n] = true;
+    if (!labels.some(l => l.name === n)) tryIt_(() => ensureLabel(n));
+  }));
   // „Team/Mir zugewiesen“ gibt es nicht mehr – steht schon unter den einzelnen Postfächern
   labels.filter(l => l.name === LABEL_ASSIGNED).forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
   const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
@@ -753,7 +762,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     const want = wanted[name] || {};
     const wantIds = Object.keys(want);
     const isPerson = isPersonLabel_(name, inboxes);
-    if (!wantIds.length && isPerson) { // niemand mehr offen → Ordner entfernen
+    if (!wantIds.length && isPerson && !keep[name]) { // niemand mehr offen und kein Mitglied mehr → Ordner entfernen
       const l = labels.find(x => x.name === name);
       if (l) tryIt_(() => Gmail.Users.Labels.remove('me', l.id));
       return;
@@ -1032,24 +1041,38 @@ function applyStatusChanges_(mine, lastSync) {
  * Ordner für „wer hat was offen“: pro Postfach und Person, z. B. „Team/Info/Mark von Fritschen“.
  * Mails ohne Team-Postfach (persönliche Mails, die jemand zugewiesen hat) landen unter „Team/Zugewiesen/<Person>“.
  */
-/** Eine mir zugewiesene Mail direkt in meinen Posteingang und meinen Personen-Ordner legen. */
-function inboxNow_(me, threadId, record) {
+/**
+ * Zuweisung sofort in MEINEM Postfach sichtbar machen (ohne auf den Abgleich zu warten):
+ * zugewiesen → raus aus dem Hauptordner, rein in den Ordner der Person (bei mir selbst auch in den Posteingang);
+ * Zuweisung aufgehoben → zurück in den Hauptordner. Die anderen ziehen per Abgleich in Sekunden nach.
+ */
+function applyAssignmentNow_(me, threadId, record) {
   const t = GmailApp.getThreadById(String(threadId));
   if (!t) return;
-  const props = PropertiesService.getUserProperties();
-  const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
-  if (!t.isInInbox()) {
-    t.moveToInbox();
-    if (inboxed.indexOf(t.getId()) < 0) inboxed.push(t.getId());
-    props.setProperty('ti_inboxed', JSON.stringify(inboxed));
+  const inboxes = readInboxes_();
+  const ib = inboxes.find(i => i.address === String(record.inbox || ''));
+  const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+  // alte Personen-Ordner dieser Mail entfernen
+  t.getLabels().forEach(l => { if (isPersonLabel_(l.getName(), inboxes)) l.removeFromThread(t); });
+  if (!record.assignee) {
+    if (teamLabel && normStatus_(record.status) !== STATUS_CLOSED) teamLabel.addToThread(t);
+    return;
   }
-  const name = personLabelOf_(record, readInboxes_());
+  if (teamLabel) teamLabel.removeFromThread(t);
+  const name = personLabelOf_(record, inboxes);
   const parts = name.split('/');
   for (let i = 1; i <= parts.length; i++) {
     const n = parts.slice(0, i).join('/');
     if (!GmailApp.getUserLabelByName(n)) GmailApp.createLabel(n);
   }
   GmailApp.getUserLabelByName(name).addToThread(t);
+  if (String(record.assignee).toLowerCase() === me && !t.isInInbox()) {
+    t.moveToInbox();
+    const props = PropertiesService.getUserProperties();
+    const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
+    if (inboxed.indexOf(t.getId()) < 0) inboxed.push(t.getId());
+    props.setProperty('ti_inboxed', JSON.stringify(inboxed));
+  }
 }
 
 /** Anzahl Mails im Ordner „Team/<Postfach>“ (offene; geschlossene liegen unter „…/Geschlossen“). */
