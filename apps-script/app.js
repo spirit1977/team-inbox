@@ -18,6 +18,9 @@ const SEND_NOTIFICATIONS = true;
 
 const LABEL_PARENT = 'Team';
 const LABEL_ASSIGNED = 'Team/Mir zugewiesen';
+const LABEL_INBOXES = 'Team/Postfächer';   // darunter je Team-Postfach die noch nicht übernommenen Mails
+const LABEL_MINE = 'Team/Meine';            // alles, was mir zugewiesen ist (alle Postfächer)
+const LABEL_COLLEAGUES = 'Team/Kollegen';   // darunter je Kollege, was er offen hat
 const LABEL_BY_PERSON = 'Team/Zugewiesen'; // darunter ein Ordner je Person mit offenen Zuweisungen
 const SYSTEM_AUTHOR = 'Team-Inbox';          // Autor automatischer Verlaufseinträge
 
@@ -202,7 +205,7 @@ function route_(req) {
         appendNote_(req.key, me, 'hat den Status auf „' + STATUS_LABEL[status] + '“ gesetzt', 'system');
       });
       // In meinem Postfach sofort umsortieren (die anderen ziehen per Abgleich nach)
-      if (req.threadId && before !== status) tryIt_(() => applyStatusNow_(req.threadId, record), e => console.warn('Status sofort: ' + e.message));
+      if (req.threadId && before !== status) tryIt_(() => applyStatusNow_(me, req.threadId, record), e => console.warn('Status sofort: ' + e.message));
       return { record: record };
     }
 
@@ -406,7 +409,7 @@ function resolve_(threadId) {
   let inbox = matchInbox_(headerText);
   if (!inbox) {
     const names = tryIt_(() => thread.getLabels().map(l => l.getName())) || [];
-    const ib = readInboxes_().find(i => names.some(n => n === LABEL_PARENT + '/' + i.name || n.indexOf(LABEL_PARENT + '/' + i.name + '/') === 0));
+    const ib = readInboxes_().find(i => names.some(n => isInboxLabelOf_(n, i)));
     if (ib) inbox = ib.address;
   }
   return {
@@ -630,12 +633,27 @@ function sync_(me, quick) {
     return report;
   }
 
-  if (mine.length) ensureLabel(LABEL_PARENT);
+  if (mine.length) { ensureLabel(LABEL_PARENT); ensureLabel(LABEL_INBOXES); }
 
   mine.forEach(ib => {
     const prev = state[ib.address] || {};
-    const labelName = LABEL_PARENT + '/' + ib.name;
-    const label = ensureLabel(labelName, prev.labelId);
+    const labelName = inboxLabelName_(ib);
+    // alter Ordner „Team/<Name>“ wird dabei umbenannt (gleiche Kennung → Filter und Mails bleiben erhalten)
+    const label = ensureLabel(labelName, prev.labelId || (labels.find(l => l.name === legacyInboxLabelName_(ib)) || {}).id);
+    // alten „Team/<Name>/Geschlossen“ mitnehmen und links ausblenden
+    tryIt_(() => {
+      const newClosed = labelName + '/Geschlossen';
+      const oldClosed = labels.find(l => l.name === legacyInboxLabelName_(ib) + '/Geschlossen');
+      let cur = labels.find(l => l.name === newClosed);
+      if (oldClosed && !cur) cur = Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelHide' }, 'me', oldClosed.id);
+      else if (oldClosed && cur) {
+        const o = GmailApp.getUserLabelByName(oldClosed.name), n = GmailApp.getUserLabelByName(newClosed);
+        const ts = o.getThreads(0, 500);
+        for (let i = 0; i < ts.length; i += 100) n.addToThreads(ts.slice(i, i + 100));
+        Gmail.Users.Labels.remove('me', oldClosed.id);
+      }
+      if (cur && cur.labelListVisibility !== 'labelHide') Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelHide' }, 'me', cur.id);
+    });
     const query = inboxQuery_(ib.address);
     const removeIds = ib.skipInbox ? ['INBOX'] : [];
 
@@ -763,10 +781,10 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     // (sonst landet sie fälschlich unter „Team/Zugewiesen/…“ statt unter „Team/<Postfach>/…“)
     if (!r.inbox) {
       const names = tryIt_(() => t.getLabels().map(l => l.getName())) || [];
-      const ib = inboxes.find(i => names.some(n => n === LABEL_PARENT + '/' + i.name || n.indexOf(LABEL_PARENT + '/' + i.name + '/') === 0));
+      const ib = inboxes.find(i => names.some(n => isInboxLabelOf_(n, i)));
       if (ib) { r.inbox = ib.address; repairs.push(r); }
     }
-    const person = personLabelOf_(r, inboxes);
+    const person = personLabelOf_(r, inboxes, me);
     (wanted[person] = wanted[person] || {})[id] = t;
     if (r.inbox) assignedThreads[id] = { thread: t, inbox: String(r.inbox), key: String(r.key) };
     if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
@@ -786,12 +804,16 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Für jedes Mitglied meiner Postfächer gibt es den Personen-Ordner immer (auch leer) –
   // so muss Gmail bei einer Zuweisung keinen neuen Ordner anzeigen, das wäre langsam
   const keep = {};
+  const keepNames = [LABEL_MINE];
   inboxes.filter(ib => ib.members.indexOf(me) >= 0).forEach(ib => ib.members.forEach(m => {
-    const n = LABEL_PARENT + '/' + ib.name + '/' + labelNameOf_(m);
+    if (m !== me) keepNames.push(LABEL_COLLEAGUES + '/' + labelNameOf_(m));
+  }));
+  if (keepNames.length > 1) tryIt_(() => { if (!labels.some(l => l.name === LABEL_COLLEAGUES)) ensureLabel(LABEL_COLLEAGUES); });
+  keepNames.forEach(n => {
     keep[n] = true;
     names[n] = true;
     if (!labels.some(l => l.name === n)) tryIt_(() => ensureLabel(n));
-  }));
+  });
   // „Team/Mir zugewiesen“ gibt es nicht mehr – steht schon unter den einzelnen Postfächern
   labels.filter(l => l.name === LABEL_ASSIGNED).forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
   const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
@@ -862,7 +884,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const unlabeled = JSON.parse(props.getProperty('ti_unlabeled') || '{}'); // Thread-ID → { inbox, key }
   const nowUnlabeled = {};
   myInboxes.forEach(ib => {
-    const label = GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    const label = GmailApp.getUserLabelByName(inboxLabelName_(ib));
     if (!label) return;
     const threads = [];
     Object.keys(assignedThreads).forEach(id => {
@@ -883,7 +905,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     if (r && normStatus_(r.status) === STATUS_CLOSED) return;
     if (r && String(r.assignee || '').trim()) return; // jemand anderem zugewiesen, Mail aber nicht bei mir
     const ib = myInboxes.find(i => i.address === u.inbox);
-    const label = ib && GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    const label = ib && GmailApp.getUserLabelByName(inboxLabelName_(ib));
     const t = label && tryIt_(() => GmailApp.getThreadById(id));
     if (t) tryIt_(() => label.addToThread(t));
   });
@@ -892,24 +914,26 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Klare Regel bei „Nur im Ordner zeigen“: Team-Mails liegen nur im Posteingang der Person, der sie zugewiesen sind.
   // (Sonst landen z. B. Mails, die Gmail aus dem Spam zurückholt, bei allen im Posteingang.)
   // Ausnahme: Ich stehe selbst direkt als Empfänger in der Mail.
-  inboxes.filter(ib => ib.skipInbox && ib.members.indexOf(me) >= 0).forEach(ib => {
-    // Hauptordner, Personen-Ordner und „Geschlossen“ dieses Postfachs
-    const base = LABEL_PARENT + '/' + ib.name;
-    const own = labels.filter(x => x.name === base || x.name.indexOf(base + '/') === 0);
-    const seen = {};
-    const found = [];
-    own.forEach(l => {
+  {
+    const myIbs = inboxes.filter(ib => ib.members.indexOf(me) >= 0);
+    // Postfach-Ordner (samt „Geschlossen“) und die Kollegen-Ordner
+    const watch = labels.filter(l => myIbs.some(ib => isInboxLabelOf_(l.name, ib)) || l.name.indexOf(LABEL_COLLEAGUES + '/') === 0);
+    const found = {}; // Thread-ID → Ordnername
+    watch.forEach(l => {
       const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id, 'INBOX'], maxResults: 100 }));
-      ((res && res.threads) || []).forEach(x => { if (!seen[x.id]) { seen[x.id] = true; found.push(x); } });
+      ((res && res.threads) || []).forEach(x => { if (!found[x.id]) found[x.id] = l.name; });
     });
-    found.forEach(x => {
-      if (inboxWanted[x.id]) return;
-      const t = tryIt_(() => GmailApp.getThreadById(x.id));
+    Object.keys(found).forEach(id => {
+      if (inboxWanted[id]) return;
+      const a = assignedThreads[id];
+      const ib = (a && myIbs.find(i => i.address === a.inbox)) || myIbs.find(i => isInboxLabelOf_(found[id], i));
+      if (!ib || !ib.skipInbox) return;
+      const t = tryIt_(() => GmailApp.getThreadById(id));
       if (!t) return;
       const direct = t.getMessages().some(m => (String(m.getTo()) + ',' + String(m.getCc())).toLowerCase().indexOf(me) >= 0);
       if (!direct) t.moveToArchive();
     });
-  });
+  }
 
   // Alter Sammelordner „Team/Zugewiesen“ ohne Unterordner → weg damit (die Personen stehen jetzt unter dem Postfach)
   const stillByPerson = Object.keys(wanted).some(n => n.indexOf(LABEL_BY_PERSON + '/') === 0 && Object.keys(wanted[n]).length);
@@ -1070,7 +1094,7 @@ function applyStatusChanges_(mine, lastSync) {
       : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
     if (!t) return; // liegt nicht in meinem Postfach
     const ib = mine.find(i => i.address === String(r.inbox || ''));
-    const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+    const teamLabel = ib ? GmailApp.getUserLabelByName(inboxLabelName_(ib)) : null;
     const status = normStatus_(r.status);
     if (status === STATUS_CLOSED) {
       if (t.isInInbox()) t.moveToArchive();
@@ -1102,7 +1126,7 @@ function applyAssignmentNow_(me, threadId, record) {
   if (!t) return;
   const inboxes = readInboxes_();
   const ib = inboxes.find(i => i.address === String(record.inbox || ''));
-  const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+  const teamLabel = ib ? GmailApp.getUserLabelByName(inboxLabelName_(ib)) : null;
   // alte Personen-Ordner dieser Mail entfernen
   t.getLabels().forEach(l => { if (isPersonLabel_(l.getName(), inboxes)) l.removeFromThread(t); });
   if (!record.assignee) {
@@ -1110,7 +1134,7 @@ function applyAssignmentNow_(me, threadId, record) {
     return;
   }
   if (teamLabel) teamLabel.removeFromThread(t);
-  const name = personLabelOf_(record, inboxes);
+  const name = personLabelOf_(record, inboxes, me);
   const parts = name.split('/');
   for (let i = 1; i <= parts.length; i++) {
     const n = parts.slice(0, i).join('/');
@@ -1127,12 +1151,12 @@ function applyAssignmentNow_(me, threadId, record) {
 }
 
 /** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */
-function applyStatusNow_(threadId, record) {
+function applyStatusNow_(me, threadId, record) {
   const t = GmailApp.getThreadById(String(threadId));
   if (!t) return;
   const inboxes = readInboxes_();
   const ib = inboxes.find(i => i.address === String(record.inbox || ''));
-  const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+  const teamLabel = ib ? GmailApp.getUserLabelByName(inboxLabelName_(ib)) : null;
   if (normStatus_(record.status) === STATUS_CLOSED) {
     if (t.isInInbox()) t.moveToArchive();
     if (teamLabel) teamLabel.removeFromThread(t);
@@ -1142,7 +1166,7 @@ function applyStatusNow_(threadId, record) {
     const closed = closedLabel_(ib, false);
     if (closed) closed.removeFromThread(t);
     if (!record.assignee && teamLabel) teamLabel.addToThread(t);
-    if (record.assignee) { const p = GmailApp.getUserLabelByName(personLabelOf_(record, inboxes)); if (p) p.addToThread(t); }
+    if (record.assignee) { const p = GmailApp.getUserLabelByName(personLabelOf_(record, inboxes, me)); if (p) p.addToThread(t); }
   }
 }
 
@@ -1151,29 +1175,41 @@ function addInboxCounts_(mine, report) {
   report.personCounts = report.personCounts || {};
   const all = tryIt_(() => Gmail.Users.Labels.list('me').labels) || [];
   mine.forEach(ib => {
-    const name = LABEL_PARENT + '/' + ib.name;
+    const name = inboxLabelName_(ib);
     const l = all.find(x => x.name === name);
     const full = l && tryIt_(() => Gmail.Users.Labels.get('me', l.id));
     if (full) report.personCounts[name] = full.threadsTotal || 0;
   });
 }
 
-function personLabelOf_(record, inboxes) {
-  const who = labelNameOf_(record.assignee);
-  const ib = inboxes.find(i => i.address === String(record.inbox || ''));
-  return ib ? LABEL_PARENT + '/' + ib.name + '/' + who : LABEL_BY_PERSON + '/' + who;
+/** Ordner für eine zugewiesene Mail – aus Sicht von „me“: „Team/Meine“ oder „Team/Kollegen/<Name>“. */
+function personLabelOf_(record, inboxes, me) {
+  const who = String(record.assignee || '').toLowerCase();
+  return who === String(me || '').toLowerCase() ? LABEL_MINE : LABEL_COLLEAGUES + '/' + labelNameOf_(who);
 }
 
 function isPersonLabel_(name, inboxes) {
-  if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true;
-  const parts = name.split('/');
+  if (name === LABEL_MINE || name.indexOf(LABEL_COLLEAGUES + '/') === 0) return true;
+  if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true; // alt
+  const parts = name.split('/');                              // alt: „Team/<Postfach>/<Person>“
   return parts.length === 3 && parts[0] === LABEL_PARENT && parts[2] !== 'Geschlossen' && inboxes.some(ib => ib.name === parts[1]);
 }
 
-/** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt). */
+/** Ordner eines Team-Postfachs: „Team/Postfächer/<Name>“ (früher „Team/<Name>“). */
+function inboxLabelName_(ib) { return LABEL_INBOXES + '/' + ib.name; }
+function legacyInboxLabelName_(ib) { return LABEL_PARENT + '/' + ib.name; }
+/** Gehört dieser Ordnername (neu oder alt, auch Unterordner) zu diesem Postfach? */
+function isInboxLabelOf_(name, ib) {
+  return [inboxLabelName_(ib), legacyInboxLabelName_(ib)].some(b => name === b || name.indexOf(b + '/') === 0);
+}
+
+/** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt, links ausgeblendet). */
 function closedLabel_(ib, create) {
-  const name = LABEL_PARENT + '/' + ib.name + '/Geschlossen';
-  return GmailApp.getUserLabelByName(name) || (create ? GmailApp.createLabel(name) : null);
+  const name = inboxLabelName_(ib) + '/Geschlossen';
+  const l = GmailApp.getUserLabelByName(name);
+  if (l || !create) return l;
+  tryIt_(() => Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelHide', messageListVisibility: 'hide' }, 'me'));
+  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
 }
 
 /** Lücke 2: Wer sieht sich die Mail gerade an, wer antwortet gerade? (geteilt über den Script-Cache) */
@@ -1332,7 +1368,7 @@ function sendWelcome_(to, ib, me, webAppUrl) {
   const name = (row && row.name) ? String(row.name).split(' ')[0] : '';
   const isSetUp = !!(row && row.lastSeen);
   const ext = config_().extensionUrl;
-  const folder = LABEL_PARENT + '/' + ib.name;
+  const folder = inboxLabelName_(ib);
 
   const lines = [];
   lines.push('Hallo' + (name ? ' ' + name : '') + ',', '');
@@ -1348,7 +1384,7 @@ function sendWelcome_(to, ib, me, webAppUrl) {
   }
 
   lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen offenen Mails an ' + ib.address + ', die noch niemand übernommen hat.');
-  lines.push('Darunter hat jede Person einen eigenen Ordner mit den Mails, die ihr zugewiesen sind, und „Geschlossen“ für erledigte Mails.');
+  lines.push('Was dir zugewiesen ist, steht unter „Team/Meine“ (und in deinem Posteingang), was Kollegen offen haben unter „Team/Kollegen“.');
   lines.push('Mails, die dir zugewiesen werden, landen außerdem in deinem Posteingang.', '');
   lines.push('Damit deine Antworten an Kunden von ' + ib.address + ' kommen, zeigt dir die Team-Inbox in Gmail einen kurzen Hinweis zum Einrichten – einfach den Schritten dort folgen.', '');
 
@@ -1377,7 +1413,7 @@ function rescueFromSpam_(mine) {
     const res = Gmail.Users.Threads.list('me', { q: 'in:spam (' + inboxQuery_(ib.address) + ') newer_than:30d', maxResults: 50 });
     const threads = (res && res.threads) || [];
     if (!threads.length) return;
-    const label = GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    const label = GmailApp.getUserLabelByName(inboxLabelName_(ib));
     const labelId = label && (Gmail.Users.Labels.list('me').labels || []).find(l => l.name === label.getName());
     threads.forEach(t => {
       const add = labelId ? [labelId.id] : [];

@@ -214,8 +214,12 @@
   function folderOf(rec) {
     if (!rec || statusOf(rec) === 'geschlossen') return '';
     const ib = inboxOf(rec.inbox);
-    if (!rec.assignee) return ib ? 'Team/' + ib.name : '';
-    return 'Team/' + (ib ? ib.name : 'Zugewiesen') + '/' + (labelNames[String(rec.assignee).toLowerCase()] || nameOf(rec.assignee)).replace(/[\/\\]/g, '-');
+    if (!rec.assignee) return ib ? 'Team/Postfächer/' + ib.name : '';
+    return personFolder(rec.assignee);
+  }
+  function personFolder(email) {
+    email = String(email || '').toLowerCase();
+    return email === me ? 'Team/Meine' : 'Team/Kollegen/' + (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
   }
   function adjustFolderCounts(before, after) {
     if (!folderCounts) return;
@@ -1101,8 +1105,7 @@
       for (const r of listMap.values()) {
         if (seen.has(r.key) || !r.assignee || statusOf(r) === 'geschlossen') continue;
         seen.add(r.key);
-        const ib = inboxOf(r.inbox);
-        const k = 'Team/' + (ib ? ib.name : 'Zugewiesen') + '/' + (labelNames[String(r.assignee).toLowerCase()] || nameOf(r.assignee)).replace(/[\/\\]/g, '-');
+        const k = personFolder(r.assignee);
         counts[k] = (counts[k] || 0) + 1;
       }
     }
@@ -1110,12 +1113,11 @@
       let path = '';
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
       const parts = path.split('/');
-      if (parts[0] !== 'Team') continue;
-      const isInbox = parts.length === 2 && inboxes.some((i) => i.name === parts[1]);
-      if (!isInbox) {
-        if (parts.length !== 3 || parts[2] === 'Geschlossen') continue;
-        if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
-      } else if (!folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
+      // Ordner mit Zahl: Team/Meine, Team/Kollegen/<Name>, Team/Postfächer/<Postfach>
+      const isInbox = parts.length === 3 && parts[0] === 'Team' && parts[1] === 'Postfächer';
+      const isPerson = path === 'Team/Meine' || (parts.length === 3 && parts[0] === 'Team' && parts[1] === 'Kollegen');
+      if (!isInbox && !isPerson) continue;
+      if (isInbox && !folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
       const n = counts[path] || 0;
       let badge = a.querySelector('.ti-navcount');
       if (!badge) {
@@ -1125,11 +1127,12 @@
       }
       const text = n ? `(${n})` : '';
       if (badge.textContent !== text) badge.textContent = text;
-      badge.title = isInbox ? `${n} offene Mail(s) im Postfach – die fette Zahl daneben sind die ungelesenen`
+      badge.title = isInbox ? `${n} Mail(s), die noch niemand übernommen hat – die fette Zahl daneben sind die ungelesenen`
         : (n === 1 ? '1 offene Mail zugewiesen' : `${n} offene Mails zugewiesen`);
       badge.hidden = !n;
     }
   }
+
 
 
 

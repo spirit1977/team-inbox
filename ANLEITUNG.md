@@ -30,10 +30,10 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
     - **Geschlossen**: fertig. Die Mail verschwindet bei allen aus dem Posteingang und aus dem Team-Ordner.
       Über die Gmail-Suche und den Reiter „Geschlossen“ in der Übersicht findet man sie weiterhin.
 - **Ordner links in Gmail:**
-  - **Team/Info**, **Team/Fulfillment**: alle Mails an das jeweilige Postfach
-  - **Team/Info/Geschlossen** usw.: die geschlossenen Mails des jeweiligen Postfachs
-  - **Team/<Postfach>/<Name>**: die offenen Mails dieser Person in diesem Postfach. Deine eigenen liegen außerdem in deinem Posteingang.
-  - **Team/Info/<Name>** usw.: was jede Person in diesem Postfach offen hat (die orange Zahl daneben zeigt die Anzahl)
+  - **Team/Meine**: alles, was dir zugewiesen ist (aus allen Postfächern). Diese Mails liegen außerdem in deinem Posteingang.
+  - **Team/Kollegen/<Name>**: was die Kollegen offen haben – zum Übernehmen, z. B. bei Urlaub.
+  - **Team/Postfächer/Info**, **Team/Postfächer/Fulfillment** …: Mails an das Postfach, die noch niemand übernommen hat.
+  - **Geschlossen** (pro Postfach) ist links ausgeblendet und über die Suche erreichbar.
 - **Senden & schließen:** Im Antwortfenster steht neben „Senden“ der Knopf **„Senden & schließen“**. Er schickt die Antwort und
   setzt die Mail danach auf „Geschlossen“. Über den kleinen Pfeil ▾ gibt es zusätzlich **„Senden, schließen & Zuweisung aufheben“**.
 - **Kunde antwortet auf eine ausstehende oder geschlossene Mail:** Der Status springt automatisch auf **Neu**, und die Mail
