@@ -57,8 +57,12 @@ async function refreshStatus() {
     send({ type: 'sync', force: true }).then((r) => {
       if (r && r.ok) {
         const names = (r.data && r.data.inboxes) || [];
-        msg(syncEl, names.length ? 'ok' : 'warn', names.length
-          ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.`
+        const missing = ((r.data && r.data.sendAs) || []).filter((x) => !x.ok).map((x) => x.address);
+        msg(syncEl, names.length ? (missing.length ? 'warn' : 'ok') : 'warn', names.length
+          ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.` +
+            (missing.length
+              ? `\n\nNoch einzurichten: Antworten von ${missing.join(', ')} („Senden als“). In Gmail erscheint dazu unten rechts ein Hinweis mit den Schritten.`
+              : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.')
           : 'Du bist noch in keinem Team-Postfach. Der Admin muss dich in den Optionen bei einem Postfach anhaken.');
       } else {
         msg(syncEl, 'err', 'Die Team-Ordner konnten nicht eingerichtet werden: ' + ((r && (r.message || r.error)) || 'keine Antwort'));

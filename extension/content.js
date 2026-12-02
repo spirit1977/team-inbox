@@ -247,6 +247,7 @@
   let sidebarOpen = true;
   let pushedMain = null; // Gmail-Hauptbereich, den wir zur Seite gerückt haben
   let pushedW = 0;
+  let pushedFor = null; // zu welchem Hauptbereich die Verschiebung gehört
   store('local', 'get', 'sidebarOpen').then(({ sidebarOpen: v }) => {
     if (v === false) { sidebarOpen = false; applySidebarState(); }
   });
@@ -348,22 +349,30 @@
     // Auch zugeklappt: schmale Leiste bekommt ihren eigenen Platz neben der Mail (liegt nicht darüber)
     const want = visible;
     const w = sidebarOpen ? SIDEBAR_W : TAB_W;
-    if (pushedMain && (!want || pushedMain !== main || pushedW !== w)) {
+    if (pushedMain && (!want || pushedFor !== main || pushedW !== w)) {
       pushedMain.style.marginRight = '';
       pushedMain = null;
     }
     if (want && main && !pushedMain && main.dataset.tiNoPush !== '1') {
       const limit = window.innerWidth - inset - 6 - w - 6;
-      const before = main.getBoundingClientRect();
-      const gap = Math.max(0, Math.round(before.right - limit));
-      if (gap > 0) {
-        main.style.marginRight = gap + 'px';
+      // Erst den Hauptbereich selbst, sonst die umgebenden Gmail-Bereiche zur Seite rücken (je nach Gmail-Ansicht)
+      let el = main;
+      for (let i = 0; i < 4 && el && el !== document.body && !pushedMain; i++, el = el.parentElement) {
+        const before = main.getBoundingClientRect();
+        const gap = Math.max(0, Math.round(before.right - limit));
+        if (!gap) { pushedMain = el; pushedFor = main; pushedW = w; break; }
+        const old = el.style.marginRight;
+        el.style.marginRight = (parseFloat(getComputedStyle(el).marginRight) || 0) + gap + 'px';
         const after = main.getBoundingClientRect();
-        const ok = after.right <= limit + 4 && after.width > 360 && after.left === before.left;
-        if (ok) { pushedMain = main; pushedW = w; }
-        else { main.style.marginRight = ''; main.dataset.tiNoPush = '1'; }
+        if (after.right <= limit + 4 && after.width > 300 && Math.abs(after.left - before.left) < 2) { pushedMain = el; pushedFor = main; pushedW = w; }
+        else el.style.marginRight = old;
       }
+      if (!pushedMain) main.dataset.tiNoPush = '1';
     }
+    // Passt es gar nicht daneben (sehr schmales Fenster), wenigstens den Scrollbalken der Mail frei lassen
+    const overlay = want && !pushedMain;
+    sb.style.right = (inset + 6 + (overlay ? 16 : 0)) + 'px';
+    tab.style.right = (inset + 6 + (overlay ? 16 : 0)) + 'px';
   }
 
   /** Zugeklappte Leiste: Kürzel der zuständigen Person und farbiger Status-Punkt. */
