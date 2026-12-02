@@ -160,6 +160,11 @@ function route_(req) {
       if (assignee && !readTeam_().some(t => t.email === assignee)) {
         throw new Error(assignee + ' gehört nicht zum Team.');
       }
+      // Bei Team-Postfächern nur Mitglieder dieses Postfachs
+      const ibOf = req.inbox ? readInboxes_().find(i => i.address === String(req.inbox).toLowerCase()) : null;
+      if (assignee && ibOf && ibOf.members.length && ibOf.members.indexOf(assignee) < 0) {
+        throw new Error(displayName_(assignee) + ' gehört nicht zum Postfach „' + ibOf.name + '“.');
+      }
       const comment = String(req.comment || '').trim().slice(0, 2000);
       let previous = '';
       const record = update_(req, me, row => {
@@ -209,7 +214,7 @@ function route_(req) {
         if (!info) return;
         const base = { threadId: String(id), key: info.key, subject: info.subject, from: info.from, inbox: info.inbox };
         let rec = null;
-        if (req.assignee !== undefined && req.assignee !== null) rec = route_(Object.assign({ action: 'assign', assignee: req.assignee }, base)).record;
+        if (req.assignee !== undefined && req.assignee !== null) rec = tryIt_(() => route_(Object.assign({ action: 'assign', assignee: req.assignee }, base)).record) || null;
         if (req.status) rec = route_(Object.assign({ action: 'status', status: req.status }, base)).record;
         if (rec) records.push(rec);
       });
@@ -395,12 +400,20 @@ function resolve_(threadId) {
   const thread = GmailApp.getThreadById(threadId);
   if (!thread) throw new Error('Unterhaltung nicht gefunden.');
   const first = thread.getMessages()[0];
-  const headerText = [first.getTo(), first.getCc(), first.getHeader('List-Id'), first.getHeader('Delivered-To')].join(' ').toLowerCase();
+  // Team-Postfach erkennen: erst über alle Nachrichten der Unterhaltung (An/Cc/Liste), sonst über den Team-Ordner
+  const msgs = thread.getMessages();
+  const headerText = msgs.slice(0, 10).map(m => [m.getTo(), m.getCc(), tryIt_(() => m.getHeader('List-Id')), tryIt_(() => m.getHeader('Delivered-To'))].join(' ')).join(' ').toLowerCase();
+  let inbox = matchInbox_(headerText);
+  if (!inbox) {
+    const names = tryIt_(() => thread.getLabels().map(l => l.getName())) || [];
+    const ib = readInboxes_().find(i => names.some(n => n === LABEL_PARENT + '/' + i.name || n.indexOf(LABEL_PARENT + '/' + i.name + '/') === 0));
+    if (ib) inbox = ib.address;
+  }
   return {
     key: messageKey_(first, threadId),
     subject: thread.getFirstMessageSubject() || '(kein Betreff)',
     from: realFrom_(first),
-    inbox: matchInbox_(headerText),
+    inbox: inbox,
   };
 }
 

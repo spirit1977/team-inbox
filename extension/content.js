@@ -1222,10 +1222,19 @@
       bar.style.top = '';
     }
     if (bulkBusy) return;
-    const sig = ids.length + '|' + team.length + '|' + me;
+    // Nur Personen anbieten, die in ALLEN Postfächern der ausgewählten Mails Mitglied sind
+    let allowed = team;
+    const recs = ids.map((id) => listMap.get(id));
+    if (recs.every((r) => r && r.inbox)) {
+      for (const addr of new Set(recs.map((r) => r.inbox))) {
+        const ib = inboxOf(addr);
+        if (ib && ib.members.length) allowed = allowed.filter((t) => ib.members.includes(t.email));
+      }
+    }
+    const sig = ids.join(',') + '|' + allowed.map((t) => t.email).join(',') + '|' + me;
     if (bar.dataset.sig === sig) return;
     bar.dataset.sig = sig;
-    const people = [...team].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : (a.name || a.email).localeCompare(b.name || b.email)));
+    const people = [...allowed].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : (a.name || a.email).localeCompare(b.name || b.email)));
     bar.innerHTML = `<span class="ti-bulk-n">${ids.length} ausgewählt:</span>
       <select class="ti-bulk-assign" aria-label="Zuständig für alle ausgewählten"><option value="">Zuweisen an …</option>
         ${people.map((t) => `<option value="${esc(t.email)}">${esc(t.email === me ? (t.name || t.email) + ' (ich)' : (t.name || t.email))}</option>`).join('')}
