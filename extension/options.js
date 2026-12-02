@@ -51,7 +51,19 @@ async function refreshStatus() {
     msg(statusEl, 'ok', d.isAdmin
       ? `✓ Aktiv – angemeldet als ${d.me}. Du bist Admin: Unten verwaltest du Team-Postfächer und Tags.`
       : `✓ Aktiv – angemeldet als ${d.me}. Du musst hier nichts weiter tun.`);
-    send({ type: 'sync', force: true });
+    // Ordner in Gmail sofort abgleichen und das Ergebnis anzeigen (hilft bei „Ordner fehlt“)
+    const syncEl = document.getElementById('syncStatus');
+    msg(syncEl, 'info', 'Team-Ordner in Gmail werden abgeglichen …');
+    send({ type: 'sync', force: true }).then((r) => {
+      if (r && r.ok) {
+        const names = (r.data && r.data.inboxes) || [];
+        msg(syncEl, names.length ? 'ok' : 'warn', names.length
+          ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.`
+          : 'Du bist noch in keinem Team-Postfach. Der Admin muss dich in den Optionen bei einem Postfach anhaken.');
+      } else {
+        msg(syncEl, 'err', 'Die Team-Ordner konnten nicht eingerichtet werden: ' + ((r && (r.message || r.error)) || 'keine Antwort'));
+      }
+    });
     meta = d;
     loadTemplates();
     if (d.isAdmin) {
