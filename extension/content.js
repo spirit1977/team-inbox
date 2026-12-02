@@ -178,31 +178,66 @@
     renderPanel();
   }
 
-  async function mutate(action, extra) {
-    if (!cur.record || cur.busy) return;
-    const threadId = cur.threadId;
-    const r = cur.record;
-    cur.busy = true;
-    cur.error = '';
-    renderPanel();
-    try {
-      const data = await api(action, { threadId, key: r.key, subject: r.subject, from: r.from, inbox: r.inbox, ...extra });
-      applyMeta(data);
-      if (cur.threadId === threadId) cur.record = data.record;
-      storeInList(data.record);
-      decorateRows();
-      // Eigene Team-Ordner (Zugewiesen/…) gleich mitziehen
-      if (action === 'assign' || action === 'status') requestSync(true, true);
-      return true;
-    } catch (e) {
-      if (cur.threadId === threadId) cur.error = e.message;
-      return false;
-    } finally {
-      if (cur.threadId === threadId) {
-        cur.busy = false;
-        renderPanel();
-      }
+  // Änderungen sofort anzeigen, im Hintergrund der Reihe nach speichern
+  let mutateQueue = Promise.resolve();
+  let pendingOps = 0;
+  function applyLocal(rec, action, extra) {
+    const r = { ...rec, tags: [...(rec.tags || [])] };
+    if (action === 'assign') r.assignee = extra.assignee || '';
+    if (action === 'status') { r.status = extra.status; r.statusAt = new Date().toISOString(); }
+    if (action === 'tag') {
+      r.tags = r.tags.filter((t) => t.toLowerCase() !== String(extra.tag).toLowerCase());
+      if (extra.op === 'add') r.tags.push(extra.tag);
     }
+    return r;
+  }
+
+  function mutate(action, extra) {
+    if (!cur.record) return Promise.resolve(false);
+    const threadId = cur.threadId;
+    const optimistic = action === 'assign' || action === 'status' || action === 'tag';
+    const before = cur.record;
+    cur.error = '';
+    if (optimistic) {
+      cur.record = applyLocal(cur.record, action, extra);
+      storeInList(cur.record);
+      decorateRows();
+    } else {
+      cur.busy = true;
+    }
+    renderPanel();
+    pendingOps++;
+    const run = async () => {
+      const r = cur.threadId === threadId ? cur.record : before;
+      try {
+        const data = await api(action, { threadId, key: r.key, subject: r.subject, from: r.from, inbox: r.inbox, ...extra });
+        applyMeta(data);
+        // Nur übernehmen, wenn nicht schon die nächste Änderung unterwegs ist (sonst springt die Anzeige zurück)
+        if (pendingOps === 1) {
+          if (cur.threadId === threadId) cur.record = data.record;
+          storeInList(data.record);
+        }
+        decorateRows();
+        // Eigene Team-Ordner gleich mitziehen
+        if (action === 'assign' || action === 'status') requestSync(true, true);
+        return true;
+      } catch (e) {
+        if (cur.threadId === threadId) {
+          cur.error = e.message;
+          if (optimistic) { cur.record = before; storeInList(before); }
+        }
+        return false;
+      } finally {
+        pendingOps--;
+        if (cur.threadId === threadId) {
+          cur.busy = false;
+          renderPanel();
+        }
+      }
+    };
+    const p = mutateQueue.then(run);
+    mutateQueue = p.catch(() => {});
+    return p;
   }
 
   // ------------------------------------------------------------ Seitenleiste rechts + Chip am Betreff
@@ -957,6 +992,8 @@
       const map = new Map();
       for (const r of data.records) for (const id of r.threadIds) map.set(id, r);
       listMap = map;
+      // Für den nächsten Gmail-Start merken → Leiste ist dann sofort da
+      store('local', 'set', { tiListCache: { at: Date.now(), records: data.records, meta: { me: data.me, team: data.team, inboxes: data.inboxes, tags: data.tags, labelNames: data.labelNames, templates: data.templates } } });
       decorateRows();
       decorateComposers(); // Vorlagen sind jetzt geladen → „Vorlage“-Knopf in offene Schreibfenster
       decorateNav();
@@ -1266,6 +1303,15 @@
     if (timer) return;
     timer = setTimeout(() => { timer = null; if (alive()) tick(); else shutdown(); }, 250);
   };
+  // Letzte bekannte Liste vom vorigen Gmail-Start sofort nutzen (wird gleich danach frisch geladen)
+  store('local', 'get', ['tiListCache']).then(({ tiListCache }) => {
+    if (!tiListCache || listMap.size || Date.now() - tiListCache.at > 24 * 3600 * 1000) return;
+    applyMeta(tiListCache.meta);
+    const map = new Map();
+    for (const r of tiListCache.records || []) for (const id of r.threadIds || []) map.set(id, r);
+    listMap = map;
+    schedule();
+  });
   observer = new MutationObserver(schedule);
   observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', schedule);

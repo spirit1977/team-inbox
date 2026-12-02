@@ -372,3 +372,9 @@ button.ti-tag:hover { filter: brightness(0.95); }
 /* Zahl der offenen Mails im Personen-Ordner: dezent in Klammern direkt hinter dem Namen */
 .ti-navcount { background: none !important; color: #5e5e5e !important; font-weight: 400 !important; padding: 0 !important; margin-left: 4px !important; font-size: 12px !important; border-radius: 0 !important; min-width: 0 !important; }
 :root.ti-dark .ti-navcount { color: #c4c7c5 !important; }
+
+/* Tag-Auswahl: nicht mehr abgeschnitten – klappt in der Leiste auf und nutzt die volle Breite */
+#ti-sidebar .ti-tagmenu { position: static !important; margin: 6px 0 4px -64px; width: calc(100% + 64px); box-sizing: border-box; }
+#ti-sidebar .ti-tag-options { max-height: 320px; }
+#ti-sidebar .ti-prop:has(.ti-tagmenu) { align-items: start; }
+#ti-sidebar .ti-prop:has(.ti-tagmenu) > .ti-prop-label { padding-top: 8px; }
