@@ -31,6 +31,7 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
       Über die Gmail-Suche und den Reiter „Geschlossen“ in der Übersicht findet man sie weiterhin.
 - **Ordner links in Gmail:**
   - **Team/Info**, **Team/Fulfillment**: alle Mails an das jeweilige Postfach
+  - **Team/Info/Geschlossen** usw.: die geschlossenen Mails des jeweiligen Postfachs
   - **Team/Mir zugewiesen**: deine offenen Mails. Sie liegen außerdem in deinem Posteingang.
   - **Team/Zugewiesen/<Name>**: wer gerade was offen hat
 - **Kunde antwortet auf eine ausstehende oder geschlossene Mail:** Der Status springt automatisch auf **Neu**, und die Mail

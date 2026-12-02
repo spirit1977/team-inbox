@@ -539,7 +539,12 @@ function sync_(me) {
     if (mine.some(ib => ib.address === addr)) return;
     const s = state[addr];
     if (s.filterId) tryIt_(() => Gmail.Users.Settings.Filters.remove('me', s.filterId));
-    if (s.labelId) tryIt_(() => Gmail.Users.Labels.remove('me', s.labelId));
+    if (s.labelId) {
+      // samt Unterordnern (z. B. „…/Geschlossen“)
+      const own = labels.find(l => l.id === s.labelId);
+      if (own) labels.filter(l => l.name.indexOf(own.name + '/') === 0).forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
+      tryIt_(() => Gmail.Users.Labels.remove('me', s.labelId));
+    }
     const ib = inboxes.find(i => i.address === addr);
     report.removed.push(ib ? ib.name : addr);
     delete state[addr];
@@ -550,6 +555,23 @@ function sync_(me) {
   report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
   report.rules = tryIt_(() => applyRules_(mine, lastSync), e => console.warn('Regeln: ' + e.message)) || [];
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
+  // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
+  if (!props.getProperty('ti_closedBackfill')) {
+    tryIt_(() => {
+      readTable_(SHEETS.assign).rows
+        .filter(r => normStatus_(r.status) === STATUS_CLOSED)
+        .slice(0, 300)
+        .forEach(r => {
+          const ib = mine.find(i => i.address === String(r.inbox || ''));
+          if (!ib) return;
+          const key = String(r.key);
+          const t = key.indexOf('thread:') === 0 ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
+            : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
+          if (t) closedLabel_(ib, true).addToThread(t);
+        });
+      props.setProperty('ti_closedBackfill', '1');
+    }, e => console.warn('Geschlossen nachsortieren: ' + e.message));
+  }
   syncAssignments_(me, props, labels, ensureLabel, report, lastSync);
   props.setProperty('ti_lastSyncAt', String(syncStarted));
 
@@ -820,13 +842,22 @@ function applyStatusChanges_(mine, lastSync) {
     if (status === STATUS_CLOSED) {
       if (t.isInInbox()) t.moveToArchive();
       if (teamLabel) teamLabel.removeFromThread(t);
+      if (ib) closedLabel_(ib, true).addToThread(t);           // → Team/<Postfach>/Geschlossen
     } else {
       if (teamLabel) teamLabel.addToThread(t);
+      const closed = ib ? closedLabel_(ib, false) : null;
+      if (closed) closed.removeFromThread(t);
       if (status === STATUS_NEW) t.markUnread();
     }
     n++;
   });
   return n;
+}
+
+/** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt). */
+function closedLabel_(ib, create) {
+  const name = LABEL_PARENT + '/' + ib.name + '/Geschlossen';
+  return GmailApp.getUserLabelByName(name) || (create ? GmailApp.createLabel(name) : null);
 }
 
 /** Lücke 2: Wer sieht sich die Mail gerade an, wer antwortet gerade? (geteilt über den Script-Cache) */
