@@ -687,6 +687,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const wanted = {};          // Labelname → { threadId: thread }
   const inboxWanted = {};     // threadId → thread
   const repairs = [];
+  const assignedThreads = {}; // Thread-ID → { thread, inbox, key } – offene, zugewiesene Team-Mails
   open.forEach(r => {
     const t = findThread(r.key);
     if (!t) return; // Mail liegt nicht in meinem Postfach
@@ -695,11 +696,12 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     // (sonst landet sie fälschlich unter „Team/Zugewiesen/…“ statt unter „Team/<Postfach>/…“)
     if (!r.inbox) {
       const names = tryIt_(() => t.getLabels().map(l => l.getName())) || [];
-      const ib = inboxes.find(i => names.indexOf(LABEL_PARENT + '/' + i.name) >= 0);
+      const ib = inboxes.find(i => names.some(n => n === LABEL_PARENT + '/' + i.name || n.indexOf(LABEL_PARENT + '/' + i.name + '/') === 0));
       if (ib) { r.inbox = ib.address; repairs.push(r); }
     }
     const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
+    if (r.inbox) assignedThreads[id] = { thread: t, inbox: String(r.inbox), key: String(r.key) };
     if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
   });
   props.setProperty('ti_threads', JSON.stringify(newCache));
@@ -777,6 +779,39 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     if (t && t.isInInbox()) t.moveToArchive();
   });
   props.setProperty('ti_inboxed', JSON.stringify(stillInboxed));
+
+  // Hauptordner „Team/<Postfach>“ = nur offene Mails, die noch NIEMANDEM zugewiesen sind.
+  // Zugewiesene stehen im Ordner der Person, geschlossene unter „…/Geschlossen“.
+  const myInboxes = inboxes.filter(ib => ib.members.indexOf(me) >= 0);
+  const unlabeled = JSON.parse(props.getProperty('ti_unlabeled') || '{}'); // Thread-ID → { inbox, key }
+  const nowUnlabeled = {};
+  myInboxes.forEach(ib => {
+    const label = GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    if (!label) return;
+    const threads = [];
+    Object.keys(assignedThreads).forEach(id => {
+      const a = assignedThreads[id];
+      if (a.inbox !== ib.address) return;
+      threads.push(a.thread);
+      nowUnlabeled[id] = { inbox: ib.address, key: a.key };
+    });
+    for (let i = 0; i < threads.length; i += 100) tryIt_(() => label.removeFromThreads(threads.slice(i, i + 100)));
+  });
+  // Nicht mehr zugewiesen (Zuweisung aufgehoben) und nicht geschlossen → zurück in den Hauptordner
+  const byKey = {};
+  readTable_(SHEETS.assign).rows.forEach(r => { byKey[String(r.key)] = r; });
+  Object.keys(unlabeled).forEach(id => {
+    if (nowUnlabeled[id]) return;
+    const u = unlabeled[id];
+    const r = byKey[u.key];
+    if (r && normStatus_(r.status) === STATUS_CLOSED) return;
+    if (r && String(r.assignee || '').trim()) return; // jemand anderem zugewiesen, Mail aber nicht bei mir
+    const ib = myInboxes.find(i => i.address === u.inbox);
+    const label = ib && GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    const t = label && tryIt_(() => GmailApp.getThreadById(id));
+    if (t) tryIt_(() => label.addToThread(t));
+  });
+  props.setProperty('ti_unlabeled', JSON.stringify(nowUnlabeled));
 
   // Klare Regel bei „Nur im Ordner zeigen“: Team-Mails liegen nur im Posteingang der Person, der sie zugewiesen sind.
   // (Sonst landen z. B. Mails, die Gmail aus dem Spam zurückholt, bei allen im Posteingang.)
@@ -960,7 +995,8 @@ function applyStatusChanges_(mine, lastSync) {
       if (teamLabel) teamLabel.removeFromThread(t);
       if (ib) closedLabel_(ib, true).addToThread(t);           // → Team/<Postfach>/Geschlossen
     } else {
-      if (teamLabel) teamLabel.addToThread(t);
+      // Wieder geöffnet: in den Hauptordner nur, wenn niemand zuständig ist (sonst steht sie im Ordner der Person)
+      if (teamLabel && !String(r.assignee || '').trim()) teamLabel.addToThread(t);
       const closed = ib ? closedLabel_(ib, false) : null;
       if (closed) closed.removeFromThread(t);
       if (status === STATUS_NEW) t.markUnread();
