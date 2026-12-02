@@ -2,6 +2,10 @@
 (() => {
   'use strict';
 
+  // Nur im normalen Gmail-Fenster laufen – nicht in kleinen Nebenfenstern wie
+  // „Weitere E-Mail-Adresse hinzufügen“, Druckansicht oder „Original anzeigen“.
+  if (/[?&](view|ui)=/.test(location.search) || window.top !== window) return;
+
   const LIST_REFRESH_MS = 60 * 1000;
 
   let team = [];
@@ -986,7 +990,15 @@
         <div class="ti-card-actions"><button class="ti-btn ti-primary ti-open-settings">Einstellungen öffnen</button>
         <button class="ti-btn ti-link ti-later">Später</button></div>`;
     }
-    card.innerHTML = `<div class="ti-card-title">✉️ Als ${esc(item.address)} antworten</div>${body}`;
+    const urgent = !!item.link; // „Jetzt bestätigen“ immer direkt zeigen
+    const expanded = urgent || card.dataset.open === '1';
+    card.classList.toggle('ti-card-compact', !expanded);
+    card.innerHTML = expanded
+      ? `<div class="ti-card-title ti-card-toggle">✉️ Als ${esc(item.address)} antworten${urgent ? '' : ' <span class="ti-card-x" title="Zuklappen">▾</span>'}</div>${body}`
+      : `<div class="ti-card-row"><span class="ti-card-toggle" title="Als ${esc(item.address)} antworten – einmalig einrichten">✉️ „Senden als“ <b>${esc(item.address.split('@')[0])}@</b> einrichten</span>
+           <button class="ti-btn ti-link ti-card-open">Anleitung</button><button class="ti-btn ti-link ti-later">Später</button></div>`;
+    const toggle = () => { card.dataset.open = expanded ? '' : '1'; card.dataset.sig = ''; renderSendAsCard(); };
+    card.querySelectorAll('.ti-card-toggle, .ti-card-open').forEach((el) => { el.onclick = toggle; });
 
     card.querySelectorAll('.ti-copy').forEach((b) => {
       b.onclick = async () => {
