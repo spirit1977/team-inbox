@@ -346,3 +346,10 @@ button.ti-tag:hover { filter: brightness(0.95); }
 #ti-tab { gap: 10px !important; padding: 12px 0 14px !important; width: 40px !important; min-height: 150px; box-sizing: border-box; }
 #ti-tab .ti-tab-logo, #ti-tab .ti-tab-who, #ti-tab .ti-tab-status { writing-mode: horizontal-tb !important; transform: none !important; }
 #ti-tab .ti-tab-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 500 12px var(--ti-font); color: var(--ti-blue); letter-spacing: .3px; }
+
+/* ------------------------------------------------ Eigene Farbe für unsere Knöpfe im Schreibfenster (2.5.14) */
+/* Lila statt Gmail-Blau – damit man „Senden & schließen“ und „Vorlage“ nicht mit Gmail-Knöpfen verwechselt */
+.ti-sendclose { background: #7b3fe4 !important; color: #fff !important; }
+.ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(0,0,0,.14) !important; }
+.ti-compose-tpl { border-color: #7b3fe4 !important; color: #6a2fd4 !important; background: #f3ecff !important; }
+.ti-compose-tpl:hover { background: #e7dcff !important; }
