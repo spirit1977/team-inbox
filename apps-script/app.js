@@ -366,7 +366,9 @@ function matchInbox_(text) {
 
 function getRecord_(req) {
   const info = resolve_(req.threadId);
-  const table = readTable_(SHEETS.assign);
+  let table = readTable_(SHEETS.assign);
+  // Früher unter einer Notlösungs-Kennung gespeichert? → jetzt auf die echte Kennung umstellen
+  if (!table.rows.some(r => r.key === info.key) && migrateKey_('thread:' + req.threadId, info.key)) table = readTable_(SHEETS.assign);
   const row = table.rows.find(r => r.key === info.key);
   if (!row) {
     return toRecord_({ key: info.key, subject: info.subject, from: info.from, inbox: info.inbox, assignee: '', status: '', threadIds: '|' + req.threadId + '|' }, []);
@@ -658,8 +660,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Message-ID → Thread-ID in diesem Postfach (nur Treffer werden gemerkt)
   const cache = JSON.parse(props.getProperty('ti_threads') || '{}');
   const newCache = {};
-  let fallbacks = 0; // Betreff-Suche ist langsamer → pro Abgleich begrenzen
-  const findThread = (key, rec) => {
+  let migrated = 0;
+  const findThread = (key) => {
     key = String(key);
     // Mails im Papierkorb oder Spam zählen nicht (Gmail zeigt sie im Ordner nicht an)
     const usable = t => t && !tryIt_(() => t.isInTrash() || t.isInSpam());
@@ -670,11 +672,11 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     let t = key.indexOf('thread:') === 0
       ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
       : (tryIt_(() => GmailApp.search('rfc822msgid:' + key, 0, 1)[0]) || null);
-    // Rückfallebene: über Team-Adresse + Betreff suchen (falls die Kennung in meinem Postfach anders ist)
-    if (!t && rec && rec.inbox && rec.subject && fallbacks++ < 15) {
-      const subj = String(rec.subject).replace(/["\\]/g, ' ').trim();
-      const hits = tryIt_(() => GmailApp.search('to:' + rec.inbox + ' subject:"' + subj + '" newer_than:90d', 0, 5)) || [];
-      t = hits.find(h => h.getFirstMessageSubject() === String(rec.subject)) || null;
+    // Alte Notlösungs-Kennung (nur in einem Postfach gültig) → auf die echte Mail-Kennung umstellen,
+    // damit die anderen im Team die Mail in ihrem eigenen Postfach finden
+    if (t && key.indexOf('thread:') === 0) {
+      const real = messageKey_(t.getMessages()[0], t.getId());
+      if (migrateKey_(key, real)) migrated++;
     }
     if (t) newCache[key] = t.getId();
     return usable(t) ? t : null;
@@ -682,19 +684,16 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
 
   const wanted = {};          // Labelname → { threadId: thread }
   const inboxWanted = {};     // threadId → thread
-  report.missing = [];
   open.forEach(r => {
-    const t = findThread(r.key, r);
-    if (!t) { // Mail liegt nicht in meinem Postfach
-      if (String(r.assignee).toLowerCase() === me) report.missing.push(String(r.subject || '(kein Betreff)'));
-      return;
-    }
+    const t = findThread(r.key);
+    if (!t) return; // Mail liegt nicht in meinem Postfach
     const id = t.getId();
     const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
     if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
   });
   props.setProperty('ti_threads', JSON.stringify(newCache));
+  if (migrated) report.migratedKeys = migrated;
 
   // Alle von uns verwalteten Zuweisungs-Labels abgleichen
   const names = {};
@@ -1018,8 +1017,31 @@ function presence_(me, req) {
 }
 
 function messageKey_(msg, threadId) {
-  const id = String(msg.getHeader('Message-ID') || '').replace(/^\s*</, '').replace(/>\s*$/, '').trim();
+  let id = String(tryIt_(() => msg.getHeader('Message-ID')) || tryIt_(() => msg.getHeader('Message-Id')) || '');
+  if (!id) {
+    // Kopfzeile in jeder Schreibweise (Message-ID / Message-Id / message-id) über die Gmail-Schnittstelle lesen
+    const meta = tryIt_(() => Gmail.Users.Messages.get('me', msg.getId(), { format: 'metadata', metadataHeaders: ['Message-ID', 'Message-Id'] }));
+    const h = meta && meta.payload && (meta.payload.headers || []).find(x => String(x.name).toLowerCase() === 'message-id');
+    id = h ? String(h.value) : '';
+  }
+  id = id.replace(/^\s*</, '').replace(/>\s*$/, '').trim();
   return id || ('thread:' + threadId);
+}
+
+/** Alte Einträge mit Notlösungs-Kennung („thread:…“) auf die echte, für alle gleiche Mail-Kennung umstellen. */
+function migrateKey_(oldKey, newKey) {
+  if (!newKey || oldKey === newKey || newKey.indexOf('thread:') === 0) return false;
+  let done = false;
+  withLock_(() => {
+    const a = readTable_(SHEETS.assign);
+    const row = a.rows.find(r => r.key === oldKey);
+    if (!row || a.rows.some(r => r.key === newKey)) return;
+    a.sh.getRange(row._row, 1).setValue(newKey);
+    const n = readTable_(SHEETS.notes);
+    n.rows.filter(r => r.key === oldKey).forEach(r => n.sh.getRange(r._row, 1).setValue(newKey));
+    done = true;
+  });
+  return done;
 }
 
 /**
