@@ -355,3 +355,7 @@ button.ti-tag:hover { filter: brightness(0.95); }
 .ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(0,0,0,.08) !important; }
 .ti-compose-tpl { border-color: #93d62e !important; color: #3b6400 !important; background: #f1fae2 !important; }
 .ti-compose-tpl:hover { background: #e3f5c4 !important; }
+
+/* Unsere Knöpfe in einer eigenen Zeile unter Gmails Knopfleiste */
+.ti-compose-row { display: flex; align-items: center; gap: 8px; padding: 4px 16px 10px; }
+.ti-compose-row .ti-sendclose { height: 32px; line-height: 32px; }

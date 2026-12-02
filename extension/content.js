@@ -705,22 +705,27 @@
     return [...roots];
   }
 
-  function addToToolbar(root, el) {
+  /** Eigene Zeile UNTER Gmails Knopfleiste – Gmails Knöpfe bleiben unverändert in einer Zeile. */
+  function ourRow(root) {
+    let row = root.querySelector('.ti-compose-row');
+    if (row) return row;
+    row = document.createElement('div');
+    row.className = 'ti-compose-row';
     const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
-    if (toolbar && toolbar.tagName === 'TR') {
-      const td = document.createElement('td');
-      td.className = 'ti-compose-td';
-      td.appendChild(el);
-      // direkt hinter Gmails „Senden“, vor unseren anderen Knöpfen
-      const sendCell = toolbar.querySelector('td');
-      const after = sendCell ? sendCell.nextSibling : null;
-      if (after) toolbar.insertBefore(td, after); else toolbar.appendChild(td);
-    } else if (toolbar) {
-      toolbar.appendChild(el);
-    } else {
+    const table = toolbar && toolbar.closest('table');
+    if (table && table.parentNode) table.parentNode.insertBefore(row, table.nextSibling);
+    else if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(row, toolbar.nextSibling);
+    else {
       const subj = root.querySelector('input[name="subjectbox"]');
-      (subj ? subj.parentElement : root).appendChild(el); // Rückfallebene
+      (subj ? subj.parentElement : root).appendChild(row); // Rückfallebene
     }
+    return row;
+  }
+
+  function addToToolbar(root, el) {
+    const row = ourRow(root);
+    // „Senden & schließen“ immer vorne, „Vorlage“ dahinter
+    if (el.classList.contains('ti-sendclose')) row.insertBefore(el, row.firstChild); else row.appendChild(el);
   }
 
   /** Fügt in Gmail-Schreibfenster „Vorlage“ und – bei Antworten auf die offene Mail – „Senden & schließen“ ein. */
@@ -742,7 +747,9 @@
       const isReplyHere = !!(cur.record && cur.threadId && main && main.contains(root));
       const existing = root.querySelector('.ti-sendclose');
       if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
-      if (!isReplyHere && existing) existing.closest('.ti-compose-td') ? existing.closest('.ti-compose-td').remove() : existing.remove();
+      if (!isReplyHere && existing) existing.remove();
+      const row = root.querySelector('.ti-compose-row');
+      if (row && !row.children.length) row.remove();
     }
   }
 
