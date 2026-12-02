@@ -712,9 +712,20 @@
     row = document.createElement('div');
     row.className = 'ti-compose-row';
     const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
-    const table = toolbar && toolbar.closest('table');
-    if (table && table.parentNode) table.parentNode.insertBefore(row, table.nextSibling);
-    else if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(row, toolbar.nextSibling);
+    if (toolbar && toolbar.tagName === 'TR') {
+      // Als neue Tabellenzeile direkt unter Gmails Knopfzeile – so bleibt sie im Rahmen des Schreibfensters
+      const tr = document.createElement('tr');
+      tr.className = 'ti-compose-tr';
+      const td = document.createElement('td');
+      td.colSpan = 99;
+      td.appendChild(row);
+      tr.appendChild(td);
+      toolbar.parentNode.insertBefore(tr, toolbar.nextSibling);
+      // linksbündig mit Gmails „Senden“-Knopf
+      const first = toolbar.querySelector('[role="button"], .T-I') || toolbar.querySelector('td');
+      const off = first ? Math.round(first.getBoundingClientRect().left - td.getBoundingClientRect().left) : 16;
+      row.style.paddingLeft = Math.max(0, Math.min(off, 48)) + 'px';
+    } else if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(row, toolbar.nextSibling);
     else {
       const subj = root.querySelector('input[name="subjectbox"]');
       (subj ? subj.parentElement : root).appendChild(row); // Rückfallebene
@@ -749,7 +760,7 @@
       if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
       if (!isReplyHere && existing) existing.remove();
       const row = root.querySelector('.ti-compose-row');
-      if (row && !row.children.length) row.remove();
+      if (row && !row.children.length) (row.closest('.ti-compose-tr') || row).remove();
     }
   }
 
