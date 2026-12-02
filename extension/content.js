@@ -203,8 +203,10 @@
   // ------------------------------------------------------------ Seitenleiste rechts + Chip am Betreff
 
   const SIDEBAR_W = 280;
+  const TAB_W = 44; // Breite der zugeklappten Leiste
   let sidebarOpen = true;
   let pushedMain = null; // Gmail-Hauptbereich, den wir zur Seite gerückt haben
+  let pushedW = 0;
   store('local', 'get', 'sidebarOpen').then(({ sidebarOpen: v }) => {
     if (v === false) { sidebarOpen = false; applySidebarState(); }
   });
@@ -293,8 +295,8 @@
     sb.style.maxHeight = Math.max(240, window.innerHeight - top - 16) + 'px'; // so hoch wie der Inhalt, nie über den Bildschirm
     sb.style.right = (inset + 6) + 'px';
     sb.style.width = SIDEBAR_W + 'px';
-    tab.style.top = (top + 12) + 'px';
-    tab.style.right = inset + 'px';
+    tab.style.top = top + 'px';
+    tab.style.right = (inset + 6) + 'px';
     sb.hidden = !(visible && sidebarOpen);
     renderTab(tab);
     tab.hidden = !(visible && !sidebarOpen);
@@ -303,19 +305,22 @@
     if (cards) cards.style.right = (visible && sidebarOpen ? inset + 8 + SIDEBAR_W + 16 : 24) + 'px';
 
     // Platz schaffen: Gmail-Hauptbereich nach links rücken. Klappt das nicht sauber, liegt die Leiste darüber.
-    const want = visible && sidebarOpen;
-    if (pushedMain && (!want || pushedMain !== main)) {
+    // Auch zugeklappt: schmale Leiste bekommt ihren eigenen Platz neben der Mail (liegt nicht darüber)
+    const want = visible;
+    const w = sidebarOpen ? SIDEBAR_W : TAB_W;
+    if (pushedMain && (!want || pushedMain !== main || pushedW !== w)) {
       pushedMain.style.marginRight = '';
       pushedMain = null;
     }
     if (want && main && !pushedMain && main.dataset.tiNoPush !== '1') {
+      const limit = window.innerWidth - inset - 6 - w - 6;
       const before = main.getBoundingClientRect();
-      const gap = Math.max(0, Math.round(before.right - (window.innerWidth - inset - 6 - SIDEBAR_W - 6)));
+      const gap = Math.max(0, Math.round(before.right - limit));
       if (gap > 0) {
         main.style.marginRight = gap + 'px';
         const after = main.getBoundingClientRect();
-        const ok = after.right <= window.innerWidth - inset - 6 - SIDEBAR_W - 6 + 4 && after.width > 360 && after.left === before.left;
-        if (ok) pushedMain = main;
+        const ok = after.right <= limit + 4 && after.width > 360 && after.left === before.left;
+        if (ok) { pushedMain = main; pushedW = w; }
         else { main.style.marginRight = ''; main.dataset.tiNoPush = '1'; }
       }
     }
