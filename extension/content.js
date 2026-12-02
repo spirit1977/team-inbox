@@ -214,12 +214,14 @@
   function folderOf(rec) {
     if (!rec || statusOf(rec) === 'geschlossen') return '';
     const ib = inboxOf(rec.inbox);
-    if (!rec.assignee) return ib ? 'Team/Postfächer/' + ib.name : '';
-    return personFolder(rec.assignee);
+    if (!rec.assignee) return ib ? 'Team/' + ib.name : '';
+    return personFolder(rec.assignee, ib);
   }
-  function personFolder(email) {
+  function personFolder(email, ib) {
     email = String(email || '').toLowerCase();
-    return email === me ? 'Team/Meine' : 'Team/Kollegen/' + (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
+    const who = (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
+    if (!ib) return 'Team/Zugewiesen/' + who;
+    return 'Team/' + ib.name + (email === me ? '/Meine' : '/Kollegen/' + who);
   }
   function adjustFolderCounts(before, after) {
     if (!folderCounts) return;
@@ -1105,7 +1107,7 @@
       for (const r of listMap.values()) {
         if (seen.has(r.key) || !r.assignee || statusOf(r) === 'geschlossen') continue;
         seen.add(r.key);
-        const k = personFolder(r.assignee);
+        const k = personFolder(r.assignee, inboxOf(r.inbox));
         counts[k] = (counts[k] || 0) + 1;
       }
     }
@@ -1113,9 +1115,13 @@
       let path = '';
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
       const parts = path.split('/');
-      // Ordner mit Zahl: Team/Meine, Team/Kollegen/<Name>, Team/Postfächer/<Postfach>
-      const isInbox = parts.length === 3 && parts[0] === 'Team' && parts[1] === 'Postfächer';
-      const isPerson = path === 'Team/Meine' || (parts.length === 3 && parts[0] === 'Team' && parts[1] === 'Kollegen');
+      // Ordner mit Zahl: Team/<Postfach>, …/Meine, …/Kollegen/<Name>, Team/Zugewiesen/<Name>
+      if (parts[0] !== 'Team') continue;
+      const ibName = inboxes.some((i) => i.name === parts[1]);
+      const isInbox = parts.length === 2 && ibName;
+      const isPerson = (ibName && parts.length === 3 && parts[2] === 'Meine') ||
+        (ibName && parts.length === 4 && parts[2] === 'Kollegen') ||
+        (parts.length === 3 && parts[1] === 'Zugewiesen');
       if (!isInbox && !isPerson) continue;
       if (isInbox && !folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
       const n = counts[path] || 0;

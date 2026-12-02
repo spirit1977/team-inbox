@@ -1,7 +1,8 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
-  ['2.5.54', '02.12.2026', 'Neue Ordner: Meine, Kollegen, Postfächer – übersichtlich auch bei vielen Mitarbeitern; „Geschlossen“ links ausgeblendet'],
+  ['2.5.55', '02.12.2026', 'Ordner je Postfach: Meine, Kollegen (nur wenn dort etwas liegt) und Geschlossen'],
+  ['2.5.54', '02.12.2026', 'Ordner Meine / Kollegen / Postfächer (Zwischenstand)'],
   ['2.5.53', '02.12.2026', 'Zuweisen nur an Mitglieder des jeweiligen Team-Postfachs; Postfach wird zuverlässiger erkannt'],
   ['2.5.52', '02.12.2026', 'Geschlossene Mails verschwinden sofort aus der Liste'],
   ['2.5.51', '02.12.2026', 'Mehrfach-Auswahl steht direkt neben Gmails Knöpfen; verständliche Meldung bei Script-Update'],

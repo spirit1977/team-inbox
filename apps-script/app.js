@@ -18,9 +18,11 @@ const SEND_NOTIFICATIONS = true;
 
 const LABEL_PARENT = 'Team';
 const LABEL_ASSIGNED = 'Team/Mir zugewiesen';
-const LABEL_INBOXES = 'Team/Postfächer';   // darunter je Team-Postfach die noch nicht übernommenen Mails
-const LABEL_MINE = 'Team/Meine';            // alles, was mir zugewiesen ist (alle Postfächer)
-const LABEL_COLLEAGUES = 'Team/Kollegen';   // darunter je Kollege, was er offen hat
+// Ordner je Team-Postfach: „Team/<Postfach>“ (noch nicht übernommen) mit den Unterordnern
+// „Meine“, „Kollegen/<Name>“ (nur wenn vorhanden) und „Geschlossen“.
+const OLD_INBOXES = 'Team/Postfächer';      // Zwischenstand vom 02.12. – wird automatisch zurückgebaut
+const OLD_MINE = 'Team/Meine';
+const OLD_COLLEAGUES = 'Team/Kollegen';
 const LABEL_BY_PERSON = 'Team/Zugewiesen'; // darunter ein Ordner je Person mit offenen Zuweisungen
 const SYSTEM_AUTHOR = 'Team-Inbox';          // Autor automatischer Verlaufseinträge
 
@@ -633,26 +635,26 @@ function sync_(me, quick) {
     return report;
   }
 
-  if (mine.length) { ensureLabel(LABEL_PARENT); ensureLabel(LABEL_INBOXES); }
+  if (mine.length) ensureLabel(LABEL_PARENT);
 
   mine.forEach(ib => {
     const prev = state[ib.address] || {};
     const labelName = inboxLabelName_(ib);
-    // alter Ordner „Team/<Name>“ wird dabei umbenannt (gleiche Kennung → Filter und Mails bleiben erhalten)
+    // älterer Ordner „Team/Postfächer/<Name>“ wird dabei umbenannt (gleiche Kennung → Filter und Mails bleiben erhalten)
     const label = ensureLabel(labelName, prev.labelId || (labels.find(l => l.name === legacyInboxLabelName_(ib)) || {}).id);
     // alten „Team/<Name>/Geschlossen“ mitnehmen und links ausblenden
     tryIt_(() => {
       const newClosed = labelName + '/Geschlossen';
       const oldClosed = labels.find(l => l.name === legacyInboxLabelName_(ib) + '/Geschlossen');
       let cur = labels.find(l => l.name === newClosed);
-      if (oldClosed && !cur) cur = Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelHide' }, 'me', oldClosed.id);
+      if (oldClosed && !cur) cur = Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelShow' }, 'me', oldClosed.id);
       else if (oldClosed && cur) {
         const o = GmailApp.getUserLabelByName(oldClosed.name), n = GmailApp.getUserLabelByName(newClosed);
         const ts = o.getThreads(0, 500);
         for (let i = 0; i < ts.length; i += 100) n.addToThreads(ts.slice(i, i + 100));
         Gmail.Users.Labels.remove('me', oldClosed.id);
       }
-      if (cur && cur.labelListVisibility !== 'labelHide') Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelHide' }, 'me', cur.id);
+      if (cur && cur.labelListVisibility === 'labelHide') Gmail.Users.Labels.patch({ name: newClosed, labelListVisibility: 'labelShow' }, 'me', cur.id);
     });
     const query = inboxQuery_(ib.address);
     const removeIds = ib.skipInbox ? ['INBOX'] : [];
@@ -804,11 +806,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Für jedes Mitglied meiner Postfächer gibt es den Personen-Ordner immer (auch leer) –
   // so muss Gmail bei einer Zuweisung keinen neuen Ordner anzeigen, das wäre langsam
   const keep = {};
-  const keepNames = [LABEL_MINE];
-  inboxes.filter(ib => ib.members.indexOf(me) >= 0).forEach(ib => ib.members.forEach(m => {
-    if (m !== me) keepNames.push(LABEL_COLLEAGUES + '/' + labelNameOf_(m));
-  }));
-  if (keepNames.length > 1) tryIt_(() => { if (!labels.some(l => l.name === LABEL_COLLEAGUES)) ensureLabel(LABEL_COLLEAGUES); });
+  // „Meine“ gibt es je Postfach immer (schnell beim Übernehmen); Kollegen-Ordner nur, wenn dort etwas liegt
+  const keepNames = inboxes.filter(ib => ib.members.indexOf(me) >= 0).map(ib => inboxLabelName_(ib) + '/Meine');
   keepNames.forEach(n => {
     keep[n] = true;
     names[n] = true;
@@ -917,7 +916,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   {
     const myIbs = inboxes.filter(ib => ib.members.indexOf(me) >= 0);
     // Postfach-Ordner (samt „Geschlossen“) und die Kollegen-Ordner
-    const watch = labels.filter(l => myIbs.some(ib => isInboxLabelOf_(l.name, ib)) || l.name.indexOf(LABEL_COLLEAGUES + '/') === 0);
+    const watch = labels.filter(l => myIbs.some(ib => isInboxLabelOf_(l.name, ib)) || l.name.indexOf(OLD_COLLEAGUES + '/') === 0);
     const found = {}; // Thread-ID → Ordnername
     watch.forEach(l => {
       const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id, 'INBOX'], maxResults: 100 }));
@@ -934,6 +933,16 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
       if (!direct) t.moveToArchive();
     });
   }
+
+  // Leere Sammelordner entfernen: „Team/<Postfach>/Kollegen“ ohne Kollegen, und Reste älterer Varianten
+  tryIt_(() => {
+    const now = Gmail.Users.Labels.list('me').labels || [];
+    const containers = inboxes.map(ib => inboxLabelName_(ib) + '/Kollegen').concat([OLD_COLLEAGUES, OLD_INBOXES]);
+    containers.forEach(c => {
+      const l = now.find(x => x.name === c);
+      if (l && !now.some(x => x.name.indexOf(c + '/') === 0)) Gmail.Users.Labels.remove('me', l.id);
+    });
+  });
 
   // Alter Sammelordner „Team/Zugewiesen“ ohne Unterordner → weg damit (die Personen stehen jetzt unter dem Postfach)
   const stillByPerson = Object.keys(wanted).some(n => n.indexOf(LABEL_BY_PERSON + '/') === 0 && Object.keys(wanted[n]).length);
@@ -1182,34 +1191,43 @@ function addInboxCounts_(mine, report) {
   });
 }
 
-/** Ordner für eine zugewiesene Mail – aus Sicht von „me“: „Team/Meine“ oder „Team/Kollegen/<Name>“. */
+/**
+ * Ordner für eine zugewiesene Mail – aus Sicht von „me“:
+ * „Team/<Postfach>/Meine“ oder „Team/<Postfach>/Kollegen/<Name>“ (persönliche Mails: „Team/Zugewiesen/<Name>“).
+ */
 function personLabelOf_(record, inboxes, me) {
   const who = String(record.assignee || '').toLowerCase();
-  return who === String(me || '').toLowerCase() ? LABEL_MINE : LABEL_COLLEAGUES + '/' + labelNameOf_(who);
+  const ib = inboxes.find(i => i.address === String(record.inbox || ''));
+  if (!ib) return LABEL_BY_PERSON + '/' + labelNameOf_(who);
+  return inboxLabelName_(ib) + (who === String(me || '').toLowerCase() ? '/Meine' : '/Kollegen/' + labelNameOf_(who));
 }
 
 function isPersonLabel_(name, inboxes) {
-  if (name === LABEL_MINE || name.indexOf(LABEL_COLLEAGUES + '/') === 0) return true;
-  if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true; // alt
-  const parts = name.split('/');                              // alt: „Team/<Postfach>/<Person>“
-  return parts.length === 3 && parts[0] === LABEL_PARENT && parts[2] !== 'Geschlossen' && inboxes.some(ib => ib.name === parts[1]);
+  const parts = name.split('/');
+  if (parts[0] !== LABEL_PARENT) return false;
+  const isIb = n => inboxes.some(ib => ib.name === n);
+  if (parts.length === 3 && isIb(parts[1]) && parts[2] === 'Meine') return true;
+  if (parts.length === 4 && isIb(parts[1]) && parts[2] === 'Kollegen') return true;
+  if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true;
+  // ältere Varianten
+  if (name === OLD_MINE || name.indexOf(OLD_COLLEAGUES + '/') === 0) return true;
+  return parts.length === 3 && isIb(parts[1]) && ['Geschlossen', 'Meine', 'Kollegen'].indexOf(parts[2]) < 0;
 }
 
 /** Ordner eines Team-Postfachs: „Team/Postfächer/<Name>“ (früher „Team/<Name>“). */
-function inboxLabelName_(ib) { return LABEL_INBOXES + '/' + ib.name; }
-function legacyInboxLabelName_(ib) { return LABEL_PARENT + '/' + ib.name; }
+function inboxLabelName_(ib) { return LABEL_PARENT + '/' + ib.name; }
+function legacyInboxLabelName_(ib) { return OLD_INBOXES + '/' + ib.name; }
 /** Gehört dieser Ordnername (neu oder alt, auch Unterordner) zu diesem Postfach? */
 function isInboxLabelOf_(name, ib) {
   return [inboxLabelName_(ib), legacyInboxLabelName_(ib)].some(b => name === b || name.indexOf(b + '/') === 0);
 }
 
-/** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt, links ausgeblendet). */
+/** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt). */
 function closedLabel_(ib, create) {
   const name = inboxLabelName_(ib) + '/Geschlossen';
   const l = GmailApp.getUserLabelByName(name);
   if (l || !create) return l;
-  tryIt_(() => Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelHide', messageListVisibility: 'hide' }, 'me'));
-  return GmailApp.getUserLabelByName(name) || GmailApp.createLabel(name);
+  return GmailApp.createLabel(name);
 }
 
 /** Lücke 2: Wer sieht sich die Mail gerade an, wer antwortet gerade? (geteilt über den Script-Cache) */
