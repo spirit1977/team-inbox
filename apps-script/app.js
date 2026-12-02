@@ -233,6 +233,16 @@ function route_(req) {
         if (!info) return;
         const base = { threadId: String(id), key: info.key, subject: info.subject, from: info.from, inbox: info.inbox };
         let rec = null;
+        if (req.spam && !info.inbox) return; // persönliche Mail → geht das Team nichts an
+        if (req.spam) { // „Spam melden“ in Gmail → für das ganze Team weg
+          rec = update_(base, me, row => {
+            row.status = STATUS_CLOSED;
+            row.statusAt = new Date();
+            row.deletedAt = new Date();
+          }, () => appendNote_(base.key, me, 'hat die Mail als Spam gemeldet', 'system'));
+          records.push(rec);
+          return;
+        }
         if (req.assignee !== undefined && req.assignee !== null) rec = tryIt_(() => route_(Object.assign({ action: 'assign', assignee: req.assignee }, base)).record) || null;
         if (req.status) rec = route_(Object.assign({ action: 'status', status: req.status }, base)).record;
         if (rec) records.push(rec);
@@ -1520,7 +1530,13 @@ function rescueFromSpam_(mine) {
     if (!threads.length) return;
     const label = GmailApp.getUserLabelByName(inboxLabelName_(ib));
     const labelId = label && (Gmail.Users.Labels.list('me').labels || []).find(l => l.name === label.getName());
+    const gone = {};
+    readTable_(SHEETS.assign).rows.forEach(r => { if (r.deletedAt instanceof Date) gone[String(r.key)] = true; });
     threads.forEach(t => {
+      // Hat jemand im Team die Mail gelöscht oder als Spam gemeldet, bleibt sie im Spam
+      const th = tryIt_(() => GmailApp.getThreadById(t.id));
+      const key = th && messageKey_(th.getMessages()[0], t.id);
+      if (key && gone[key]) return;
       const add = labelId ? [labelId.id] : [];
       if (!ib.skipInbox) add.push('INBOX');
       tryIt_(() => { Gmail.Users.Threads.modify({ removeLabelIds: ['SPAM'], addLabelIds: add }, 'me', t.id); n++; });

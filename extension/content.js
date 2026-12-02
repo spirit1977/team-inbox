@@ -1623,6 +1623,25 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); refreshList(false); } });
   // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
   every(() => { if (isForeign()) tick(); else decorateComposers(); }, 1500);
+  // „Spam melden“ in Gmail (Knopf oder Taste „!“) → Team-Mail ist für alle weg und wird nicht aus dem Spam zurückgeholt
+  const reportSpam = () => {
+    if (isForeign()) return;
+    const ids = visibleHeading() ? (cur.threadId ? [cur.threadId] : []) : selectedThreadIds();
+    if (ids.length) api('bulk', { threadIds: ids.slice(0, 50), spam: true }).then(() => requestSync(true, true)).catch(() => {});
+  };
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest && e.target.closest('[role="button"]');
+    if (!b || b.closest('#ti-sidebar, #ti-bulk')) return;
+    const label = (b.getAttribute('data-tooltip') || b.getAttribute('aria-label') || '').trim();
+    if (/^(spam melden|als spam melden|report spam)/i.test(label)) reportSpam();
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== '!' || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName))) return;
+    reportSpam();
+  }, true);
+
   // Häkchen in der Mail-Liste ändern nur Attribute → nach jedem Klick bzw. Tastendruck kurz nachsehen
   const bulkCheck = () => setTimeout(() => { if (alive() && !isForeign()) renderBulkBar(); }, 60);
   document.addEventListener('click', bulkCheck, true);
