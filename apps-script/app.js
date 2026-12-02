@@ -188,14 +188,17 @@ function route_(req) {
     case 'status': {
       const status = normStatus_(req.status);
       let before = '';
-      return { record: update_(req, me, row => {
+      const record = update_(req, me, row => {
         before = normStatus_(row.status);
         row.status = status;
         if (status !== before || !row.statusAt) row.statusAt = new Date();
       }, () => {
         if (before === status) return;
         appendNote_(req.key, me, 'hat den Status auf „' + STATUS_LABEL[status] + '“ gesetzt', 'system');
-      }) };
+      });
+      // In meinem Postfach sofort umsortieren (die anderen ziehen per Abgleich nach)
+      if (req.threadId && before !== status) tryIt_(() => applyStatusNow_(req.threadId, record), e => console.warn('Status sofort: ' + e.message));
+      return { record: record };
     }
 
     case 'bulk': {
@@ -1107,6 +1110,26 @@ function applyAssignmentNow_(me, threadId, record) {
     const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
     if (inboxed.indexOf(t.getId()) < 0) inboxed.push(t.getId());
     props.setProperty('ti_inboxed', JSON.stringify(inboxed));
+  }
+}
+
+/** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */
+function applyStatusNow_(threadId, record) {
+  const t = GmailApp.getThreadById(String(threadId));
+  if (!t) return;
+  const inboxes = readInboxes_();
+  const ib = inboxes.find(i => i.address === String(record.inbox || ''));
+  const teamLabel = ib ? GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name) : null;
+  if (normStatus_(record.status) === STATUS_CLOSED) {
+    if (t.isInInbox()) t.moveToArchive();
+    if (teamLabel) teamLabel.removeFromThread(t);
+    t.getLabels().forEach(l => { if (isPersonLabel_(l.getName(), inboxes)) l.removeFromThread(t); });
+    if (ib) closedLabel_(ib, true).addToThread(t);
+  } else if (ib) {
+    const closed = closedLabel_(ib, false);
+    if (closed) closed.removeFromThread(t);
+    if (!record.assignee && teamLabel) teamLabel.addToThread(t);
+    if (record.assignee) { const p = GmailApp.getUserLabelByName(personLabelOf_(record, inboxes)); if (p) p.addToThread(t); }
   }
 }
 

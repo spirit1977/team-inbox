@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.52', '02.12.2026', 'Geschlossene Mails verschwinden sofort aus der Liste'],
   ['2.5.51', '02.12.2026', 'Mehrfach-Auswahl steht direkt neben Gmails Knöpfen; verständliche Meldung bei Script-Update'],
   ['2.5.50', '02.12.2026', 'Mehrfach-Auswahl jetzt oben in Gmails Werkzeugleiste, helles Design'],
   ['2.5.49', '02.12.2026', 'Mehrere Mails auf einmal zuweisen oder Status ändern (Häkchen in der Mail-Liste)'],

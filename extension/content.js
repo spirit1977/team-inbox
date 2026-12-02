@@ -1166,6 +1166,17 @@
 
   // ---------------------------------------------------------- Mehrere Mails auf einmal (Häkchen in der Mail-Liste)
   let bulkBusy = false;
+  /** Gmails Mail-Liste neu laden lassen (wie ein Klick auf „Aktualisieren“), damit verschobene Mails sofort verschwinden. */
+  function refreshGmailList() {
+    if (visibleHeading()) return; // nur in der Liste, nicht in einer offenen Mail
+    const host = [...document.querySelectorAll('div[gh="mtb"]')].find((x) => x.offsetParent !== null);
+    if (!host) return;
+    const btn = host.querySelector('[act="20"]') || [...host.querySelectorAll('[role="button"]')]
+      .find((b) => /aktualisieren|refresh/i.test(b.getAttribute('data-tooltip') || b.getAttribute('aria-label') || ''));
+    if (!btn) return;
+    for (const type of ['mousedown', 'mouseup', 'click']) btn.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+  }
+
   function selectedThreadIds() {
     const ids = [];
     for (const row of document.querySelectorAll('tr.zA')) {
@@ -1234,6 +1245,7 @@
         (data.records || []).forEach((r) => storeInList(r));
         decorateRows();
         requestSync(true, true);
+        setTimeout(refreshGmailList, 300); // Mails sind im eigenen Postfach schon umsortiert → Liste neu laden
         msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert` + (list.length > 50 ? ' (max. 50 auf einmal)' : '');
       } catch (e) {
         msgEl.textContent = '⚠ ' + e.message;
