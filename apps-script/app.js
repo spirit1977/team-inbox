@@ -686,16 +686,29 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
 
   const wanted = {};          // Labelname → { threadId: thread }
   const inboxWanted = {};     // threadId → thread
+  const repairs = [];
   open.forEach(r => {
     const t = findThread(r.key);
     if (!t) return; // Mail liegt nicht in meinem Postfach
     const id = t.getId();
+    // Eintrag ohne Postfach, die Mail liegt aber in einem Team-Ordner → Postfach nachtragen
+    // (sonst landet sie fälschlich unter „Team/Zugewiesen/…“ statt unter „Team/<Postfach>/…“)
+    if (!r.inbox) {
+      const names = tryIt_(() => t.getLabels().map(l => l.getName())) || [];
+      const ib = inboxes.find(i => names.indexOf(LABEL_PARENT + '/' + i.name) >= 0);
+      if (ib) { r.inbox = ib.address; repairs.push(r); }
+    }
     const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
     if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
   });
   props.setProperty('ti_threads', JSON.stringify(newCache));
   if (migrated) report.migratedKeys = migrated;
+  if (repairs.length) tryIt_(() => withLock_(() => {
+    const a = readTable_(SHEETS.assign);
+    const col = SHEETS.assign.headers.indexOf('inbox') + 1;
+    repairs.forEach(r => { const row = a.rows.find(x => x.key === r.key); if (row && !row.inbox) a.sh.getRange(row._row, col).setValue(r.inbox); });
+  }));
 
   // Alle von uns verwalteten Zuweisungs-Labels abgleichen
   const names = {};
@@ -764,6 +777,22 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     if (t && t.isInInbox()) t.moveToArchive();
   });
   props.setProperty('ti_inboxed', JSON.stringify(stillInboxed));
+
+  // Klare Regel bei „Nur im Ordner zeigen“: Team-Mails liegen nur im Posteingang der Person, der sie zugewiesen sind.
+  // (Sonst landen z. B. Mails, die Gmail aus dem Spam zurückholt, bei allen im Posteingang.)
+  // Ausnahme: Ich stehe selbst direkt als Empfänger in der Mail.
+  inboxes.filter(ib => ib.skipInbox && ib.members.indexOf(me) >= 0).forEach(ib => {
+    const l = labels.find(x => x.name === LABEL_PARENT + '/' + ib.name);
+    if (!l) return;
+    const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id, 'INBOX'], maxResults: 100 }));
+    ((res && res.threads) || []).forEach(x => {
+      if (inboxWanted[x.id]) return;
+      const t = tryIt_(() => GmailApp.getThreadById(x.id));
+      if (!t) return;
+      const direct = t.getMessages().some(m => (String(m.getTo()) + ',' + String(m.getCc())).toLowerCase().indexOf(me) >= 0);
+      if (!direct) t.moveToArchive();
+    });
+  });
 
   // Alter Sammelordner „Team/Zugewiesen“ ohne Unterordner → weg damit (die Personen stehen jetzt unter dem Postfach)
   const stillByPerson = Object.keys(wanted).some(n => n.indexOf(LABEL_BY_PERSON + '/') === 0 && Object.keys(wanted[n]).length);
