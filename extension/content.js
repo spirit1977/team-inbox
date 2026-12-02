@@ -998,7 +998,9 @@
       decorateComposers(); // Vorlagen sind jetzt geladen → „Vorlage“-Knopf in offene Schreibfenster
       decorateNav();
       // Wurde mir seit dem letzten Mal etwas Neues zugewiesen (oder weggenommen)? → Ordner/Posteingang sofort abgleichen
-      const mine = data.records.filter((r) => r.assignee === me && statusOf(r) !== 'geschlossen').map((r) => r.key).sort().join('|');
+      // … oder hat jemand im Team eine Mail geschlossen/wieder geöffnet? → bei mir ebenfalls sofort einsortieren
+      const mine = data.records.filter((r) => r.assignee === me && statusOf(r) !== 'geschlossen').map((r) => r.key).sort().join('|') +
+        '#' + data.records.map((r) => r.key + ':' + statusOf(r)).sort().join('|');
       if (lastMine !== null && mine !== lastMine) requestSync(true, true);
       lastMine = mine;
     } catch (e) {
