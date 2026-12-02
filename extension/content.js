@@ -1181,18 +1181,26 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'ti-bulk';
-      document.body.appendChild(bar);
+    }
+    // Oben in Gmails Werkzeugleiste (neben Archivieren, Löschen …); sonst schwebend unten
+    const host = [...document.querySelectorAll('div[gh="mtb"]')].find((x) => x.offsetParent !== null);
+    if (host) {
+      if (bar.parentNode !== host) host.appendChild(bar);
+      bar.className = 'ti-bulk-inline';
+    } else {
+      if (bar.parentNode !== document.body) document.body.appendChild(bar);
+      bar.className = 'ti-bulk-float';
     }
     if (bulkBusy) return;
     const sig = ids.length + '|' + team.length + '|' + me;
     if (bar.dataset.sig === sig) return;
     bar.dataset.sig = sig;
     const people = [...team].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : (a.name || a.email).localeCompare(b.name || b.email)));
-    bar.innerHTML = `<span class="ti-bulk-n">Team-Inbox · ${ids.length} ausgewählt</span>
-      <select class="ti-bulk-assign" aria-label="Zuständig für alle ausgewählten"><option value="">Zuständig …</option>
+    bar.innerHTML = `<span class="ti-bulk-n">${ids.length} ausgewählt:</span>
+      <select class="ti-bulk-assign" aria-label="Zuständig für alle ausgewählten"><option value="">Zuweisen an …</option>
         ${people.map((t) => `<option value="${esc(t.email)}">${esc(t.email === me ? (t.name || t.email) + ' (ich)' : (t.name || t.email))}</option>`).join('')}
         <option value="-">Niemand (Zuweisung aufheben)</option></select>
-      <select class="ti-bulk-status" aria-label="Status für alle ausgewählten"><option value="">Status …</option>
+      <select class="ti-bulk-status" aria-label="Status für alle ausgewählten"><option value="">Status setzen …</option>
         ${STATUSES.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select>
       <span class="ti-bulk-msg"></span>`;
     const run = async (payload, label) => {

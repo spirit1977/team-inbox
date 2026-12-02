@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.50', '02.12.2026', 'Mehrfach-Auswahl jetzt oben in Gmails Werkzeugleiste, helles Design'],
   ['2.5.49', '02.12.2026', 'Mehrere Mails auf einmal zuweisen oder Status ändern (Häkchen in der Mail-Liste)'],
   ['2.5.48', '02.12.2026', 'Absender-Prüfung: keine falsche Sperre mehr, wenn „Senden als“ eingerichtet ist'],
   ['2.5.46', '02.12.2026', 'Tägliche automatische Sicherungskopie der Daten'],
