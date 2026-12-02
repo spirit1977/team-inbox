@@ -1161,6 +1161,70 @@
     }
   }
 
+  // ---------------------------------------------------------- Mehrere Mails auf einmal (Häkchen in der Mail-Liste)
+  let bulkBusy = false;
+  function selectedThreadIds() {
+    const ids = [];
+    for (const row of document.querySelectorAll('tr.zA')) {
+      if (row.offsetParent === null) continue;
+      const cb = row.querySelector('[role="checkbox"]');
+      const on = row.classList.contains('x7') || (cb && cb.getAttribute('aria-checked') === 'true');
+      const idEl = row.querySelector('[data-legacy-thread-id]');
+      if (on && idEl) ids.push(idEl.getAttribute('data-legacy-thread-id'));
+    }
+    return ids;
+  }
+  function renderBulkBar() {
+    const ids = visibleHeading() ? [] : selectedThreadIds();
+    let bar = document.getElementById('ti-bulk');
+    if (!ids.length && !bulkBusy) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'ti-bulk';
+      document.body.appendChild(bar);
+    }
+    if (bulkBusy) return;
+    const sig = ids.length + '|' + team.length + '|' + me;
+    if (bar.dataset.sig === sig) return;
+    bar.dataset.sig = sig;
+    const people = [...team].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : (a.name || a.email).localeCompare(b.name || b.email)));
+    bar.innerHTML = `<span class="ti-bulk-n">Team-Inbox · ${ids.length} ausgewählt</span>
+      <select class="ti-bulk-assign" aria-label="Zuständig für alle ausgewählten"><option value="">Zuständig …</option>
+        ${people.map((t) => `<option value="${esc(t.email)}">${esc(t.email === me ? (t.name || t.email) + ' (ich)' : (t.name || t.email))}</option>`).join('')}
+        <option value="-">Niemand (Zuweisung aufheben)</option></select>
+      <select class="ti-bulk-status" aria-label="Status für alle ausgewählten"><option value="">Status …</option>
+        ${STATUSES.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select>
+      <span class="ti-bulk-msg"></span>`;
+    const run = async (payload, label) => {
+      const list = selectedThreadIds();
+      if (!list.length) return;
+      bulkBusy = true;
+      const msgEl = bar.querySelector('.ti-bulk-msg');
+      bar.querySelectorAll('select').forEach((x) => { x.disabled = true; });
+      msgEl.textContent = `${label} … (${list.length})`;
+      try {
+        const data = await api('bulk', { threadIds: list.slice(0, 50), ...payload });
+        (data.records || []).forEach((r) => storeInList(r));
+        decorateRows();
+        requestSync(true, true);
+        msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert` + (list.length > 50 ? ' (max. 50 auf einmal)' : '');
+      } catch (e) {
+        msgEl.textContent = '⚠ ' + e.message;
+      }
+      bulkBusy = false;
+      bar.querySelectorAll('select').forEach((x) => { x.disabled = false; x.value = ''; });
+      setTimeout(() => { if (bar.isConnected) { bar.dataset.sig = ''; renderBulkBar(); } }, 4000);
+    };
+    bar.querySelector('.ti-bulk-assign').onchange = (e) => {
+      const v = e.target.value;
+      if (v) run({ assignee: v === '-' ? '' : v }, 'Wird zugewiesen');
+    };
+    bar.querySelector('.ti-bulk-status').onchange = (e) => {
+      const v = e.target.value;
+      if (v) run({ status: v }, 'Status wird gesetzt');
+    };
+  }
+
   function decorateRows() {
     for (const row of document.querySelectorAll('tr.zA')) {
       const idEl = row.querySelector('[data-legacy-thread-id]');
@@ -1432,7 +1496,7 @@
 
   function tick() {
     if (isForeign()) { // privates/anderes Konto: Team-Inbox komplett ausblenden
-      for (const id of ['ti-sidebar', 'ti-tab', 'ti-chip', 'ti-cards']) { const el = document.getElementById(id); if (el) el.remove(); }
+      for (const id of ['ti-sidebar', 'ti-tab', 'ti-chip', 'ti-cards', 'ti-bulk']) { const el = document.getElementById(id); if (el) el.remove(); }
       document.querySelectorAll('.ti-compose-td, .ti-compose-row, .ti-navcount, .ti-badge, .ti-from-warn').forEach((el) => el.remove());
       if (pushedMain) { pushedMain.style[pushedProp] = pushedOld; pushedMain = null; }
       return;
@@ -1452,6 +1516,7 @@
       sendPresence();
     }
     decorateRows();
+    renderBulkBar();
     decorateComposers();
     decorateNav();
     refreshList(false);
@@ -1498,6 +1563,10 @@
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); refreshList(false); } });
   // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
   every(() => { if (isForeign()) tick(); else decorateComposers(); }, 1500);
+  // Häkchen in der Mail-Liste ändern nur Attribute → nach jedem Klick bzw. Tastendruck kurz nachsehen
+  const bulkCheck = () => setTimeout(() => { if (alive() && !isForeign()) renderBulkBar(); }, 60);
+  document.addEventListener('click', bulkCheck, true);
+  document.addEventListener('keyup', bulkCheck, true);
 
   // Team-Ordner links in Gmail abgleichen (Hintergrund drosselt auf alle 4 Minuten)
   syncFolders();

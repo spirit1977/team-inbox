@@ -129,7 +129,7 @@ function maybeRefreshCode_() {
   cache.put('ti_codever', String(Date.now()), 21600); // Erweiterungen gleichen daraufhin sofort ab
 }
 
-const CHANGING_ACTIONS_ = { assign: 1, status: 1, addNote: 1, tag: 1, adminSetConfig: 1, adminSaveInbox: 1, adminRemoveInbox: 1, adminDeleteTag: 1, rulesSave: 1, templatesSave: 1 };
+const CHANGING_ACTIONS_ = { bulk: 1, assign: 1, status: 1, addNote: 1, tag: 1, adminSetConfig: 1, adminSaveInbox: 1, adminRemoveInbox: 1, adminDeleteTag: 1, rulesSave: 1, templatesSave: 1 };
 
 function route_(req) {
   // Ganz schnelle Abfrage „hat sich etwas geändert?“ – ohne Tabelle, nur Zwischenspeicher
@@ -196,6 +196,21 @@ function route_(req) {
         if (before === status) return;
         appendNote_(req.key, me, 'hat den Status auf „' + STATUS_LABEL[status] + '“ gesetzt', 'system');
       }) };
+    }
+
+    case 'bulk': {
+      // Mehrere Mails auf einmal zuweisen und/oder Status setzen (aus der Mail-Liste in Gmail)
+      const records = [];
+      (req.threadIds || []).slice(0, 50).forEach(id => {
+        const info = tryIt_(() => resolve_(String(id)));
+        if (!info) return;
+        const base = { threadId: String(id), key: info.key, subject: info.subject, from: info.from, inbox: info.inbox };
+        let rec = null;
+        if (req.assignee !== undefined && req.assignee !== null) rec = route_(Object.assign({ action: 'assign', assignee: req.assignee }, base)).record;
+        if (req.status) rec = route_(Object.assign({ action: 'status', status: req.status }, base)).record;
+        if (rec) records.push(rec);
+      });
+      return { records: records };
     }
 
     case 'addNote': {
