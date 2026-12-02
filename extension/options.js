@@ -58,11 +58,13 @@ async function refreshStatus() {
       if (r && r.ok) {
         const names = (r.data && r.data.inboxes) || [];
         const missing = ((r.data && r.data.sendAs) || []).filter((x) => !x.ok).map((x) => x.address);
+        const notFound = (r.data && r.data.missing) || [];
         msg(syncEl, names.length ? (missing.length ? 'warn' : 'ok') : 'warn', names.length
           ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.` +
             (missing.length
               ? `\n\nNoch einzurichten: Antworten von ${missing.join(', ')} („Senden als“). In Gmail erscheint dazu unten rechts ein Hinweis mit den Schritten.`
-              : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.')
+              : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.') +
+            (notFound.length ? `\n\n⚠ Dir zugewiesen, aber nicht in deinem Postfach gefunden: ${notFound.slice(0, 5).map((x) => '„' + x + '“').join(', ')}` : '')
           : 'Du bist noch in keinem Team-Postfach. Der Admin muss dich in den Optionen bei einem Postfach anhaken.');
       } else {
         msg(syncEl, 'err', 'Die Team-Ordner konnten nicht eingerichtet werden: ' + ((r && (r.message || r.error)) || 'keine Antwort'));
@@ -739,3 +741,6 @@ function ruleSummary(r) {
   if (r.status) act.push({ neu: 'Neu', ausstehend: 'Ausstehend', geschlossen: 'Geschlossen' }[r.status] || r.status);
   return [r.active ? 'aktiv' : 'aus', (cond.join(', ') || '…') + ' → ' + (act.join(', ') || '…')].join(' · ');
 }
+
+// Versionsnummer oben neben dem Titel (hilft beim Vergleichen, ob alle die neueste Version haben)
+try { document.getElementById('version').textContent = 'Version ' + chrome.runtime.getManifest().version; } catch (e) { /* egal */ }

@@ -658,7 +658,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Message-ID → Thread-ID in diesem Postfach (nur Treffer werden gemerkt)
   const cache = JSON.parse(props.getProperty('ti_threads') || '{}');
   const newCache = {};
-  const findThread = (key) => {
+  let fallbacks = 0; // Betreff-Suche ist langsamer → pro Abgleich begrenzen
+  const findThread = (key, rec) => {
     key = String(key);
     // Mails im Papierkorb oder Spam zählen nicht (Gmail zeigt sie im Ordner nicht an)
     const usable = t => t && !tryIt_(() => t.isInTrash() || t.isInSpam());
@@ -666,18 +667,28 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
       const t = tryIt_(() => GmailApp.getThreadById(cache[key]));
       if (t) { newCache[key] = cache[key]; return usable(t) ? t : null; }
     }
-    const t = key.indexOf('thread:') === 0
+    let t = key.indexOf('thread:') === 0
       ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
-      : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
+      : (tryIt_(() => GmailApp.search('rfc822msgid:' + key, 0, 1)[0]) || null);
+    // Rückfallebene: über Team-Adresse + Betreff suchen (falls die Kennung in meinem Postfach anders ist)
+    if (!t && rec && rec.inbox && rec.subject && fallbacks++ < 15) {
+      const subj = String(rec.subject).replace(/["\\]/g, ' ').trim();
+      const hits = tryIt_(() => GmailApp.search('to:' + rec.inbox + ' subject:"' + subj + '" newer_than:90d', 0, 5)) || [];
+      t = hits.find(h => h.getFirstMessageSubject() === String(rec.subject)) || null;
+    }
     if (t) newCache[key] = t.getId();
     return usable(t) ? t : null;
   };
 
   const wanted = {};          // Labelname → { threadId: thread }
   const inboxWanted = {};     // threadId → thread
+  report.missing = [];
   open.forEach(r => {
-    const t = findThread(r.key);
-    if (!t) return; // Mail liegt nicht in meinem Postfach
+    const t = findThread(r.key, r);
+    if (!t) { // Mail liegt nicht in meinem Postfach
+      if (String(r.assignee).toLowerCase() === me) report.missing.push(String(r.subject || '(kein Betreff)'));
+      return;
+    }
     const id = t.getId();
     const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
