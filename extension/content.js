@@ -943,8 +943,9 @@
     if (team) {
       const from = fromOf(root);
       const st = sendAsStatus.find((x) => x.address === team);
-      if (st && !st.ok) problem = 'setup';
-      else if (from && from !== team) problem = 'wrong:' + from;
+      if (from === team) problem = '';                   // Absender stimmt – mehr muss man nicht wissen
+      else if (from) problem = 'wrong:' + from;          // falscher Absender ausgewählt
+      else if (st && !st.ok) problem = 'setup';           // kein „Von“-Feld und laut Abgleich nicht eingerichtet
     }
     root.dataset.tiFromBad = problem ? '1' : '';
     let warn = root.querySelector('.ti-from-warn');

@@ -1236,7 +1236,8 @@ function sendAsStatus_(me, mine) {
   let confirmations = null;
   return mine.map(ib => {
     const a = aliases.find(x => String(x.sendAsEmail).toLowerCase() === ib.address);
-    const ok = !!a && (a.isPrimary || a.verificationStatus === 'accepted' || !a.verificationStatus);
+    // eingerichtet = in „Senden als“ vorhanden und nicht mehr „wartet auf Bestätigung“
+    const ok = !!a && (a.isPrimary || String(a.verificationStatus || 'accepted').toLowerCase() !== 'pending');
     const out = { address: ib.address, name: ib.name, ok: ok, pending: !!a && !ok, link: '', code: '' };
     if (ok) return out;
     if (confirmations === null) {
