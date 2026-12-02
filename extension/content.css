@@ -304,3 +304,11 @@ button.ti-tag:hover { filter: brightness(0.95); }
 .ti-sendclose .ti-sc-more { padding: 0 10px; cursor: pointer; border-left: 1px solid rgba(255,255,255,.35); }
 .ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(255,255,255,.12); }
 .ti-sendclose.ti-busy { opacity: .6; pointer-events: none; }
+
+/* Zahl offener Mails neben „Team › Zugewiesen › <Person>“ in Gmails linker Leiste */
+.ti-navcount {
+  display: inline-block; margin-left: 8px; padding: 0 7px; min-width: 10px; border-radius: 10px;
+  background: #ffefc9; color: #6d3a00; font: 600 11px/18px "Google Sans", Roboto, Arial, sans-serif; text-align: center; vertical-align: middle;
+}
+.ti-navcount[hidden] { display: none; }
+:root.ti-dark .ti-navcount { background: #5c3b00; color: #ffdea6; }

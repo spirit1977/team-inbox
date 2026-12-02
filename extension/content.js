@@ -826,6 +826,55 @@
     editor.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
+  // ------------------------------------------------------------ Zahlen neben „Team › Zugewiesen › <Person>“
+
+  /**
+   * Gmail zeigt neben Ordnern nur ungelesene Mails. Wir schreiben dazu, wie viele Mails jede Person
+   * offen hat (Neu + Ausstehend) – wie die Team-Ansicht bei Hiver.
+   */
+  function decorateNav() {
+    const prefix = 'Team/Zugewiesen';
+    const links = document.querySelectorAll('a[href*="#label/Team%2FZugewiesen"], a[href*="#label/Team/Zugewiesen"]');
+    if (!links.length) return;
+    // offene Zuweisungen je Person zählen (jede Mail nur einmal)
+    const seen = new Set();
+    const perPerson = {};
+    let total = 0;
+    for (const r of listMap.values()) {
+      if (seen.has(r.key)) continue;
+      seen.add(r.key);
+      if (!r.assignee || statusOf(r) === 'geschlossen') continue;
+      const label = nameOf(r.assignee).replace(/[\/\\]/g, '-');
+      perPerson[label] = perPerson[label] || { open: 0, pending: 0 };
+      perPerson[label].open++;
+      if (statusOf(r) === 'ausstehend') perPerson[label].pending++;
+      total++;
+    }
+    for (const a of links) {
+      let path = '';
+      try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
+      let n, title;
+      if (path === prefix) {
+        n = total;
+        title = `${total} offene Mail(s) im Team`;
+      } else if (path.indexOf(prefix + '/') === 0) {
+        const c = perPerson[path.slice(prefix.length + 1)] || { open: 0, pending: 0 };
+        n = c.open;
+        title = `${c.open} offen` + (c.pending ? `, davon ${c.pending} ausstehend` : '');
+      } else continue;
+      let badge = a.querySelector('.ti-navcount');
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'ti-navcount';
+        a.appendChild(badge);
+      }
+      const text = n ? String(n) : '';
+      if (badge.textContent !== text) badge.textContent = text;
+      badge.title = title;
+      badge.hidden = !n;
+    }
+  }
+
   // ------------------------------------------------------------ Posteingangsliste
 
   async function refreshList(force) {
@@ -840,6 +889,7 @@
       listMap = map;
       decorateRows();
       decorateComposers(); // Vorlagen sind jetzt geladen → „Vorlage“-Knopf in offene Schreibfenster
+      decorateNav();
       // Wurde mir seit dem letzten Mal etwas Neues zugewiesen (oder weggenommen)? → Ordner/Posteingang sofort abgleichen
       const mine = data.records.filter((r) => r.assignee === me && statusOf(r) !== 'geschlossen').map((r) => r.key).sort().join('|');
       if (lastMine !== null && mine !== lastMine) requestSync(true);
@@ -1135,6 +1185,7 @@
     }
     decorateRows();
     decorateComposers();
+    decorateNav();
     refreshList(false);
   }
 
