@@ -600,11 +600,21 @@
 
   // ------------------------------------------------------------ Vorlagen einfügen
 
+  /** Name aus „Max Kunde <max@…>“ bzw. „'Max Kunde' über emoose.de <info@…>“ (Google-Gruppen). */
+  function customerName(from) {
+    let n = String(from || '');
+    const m = n.match(/^\s*"?([^"<]+?)"?\s*</);
+    n = m ? m[1] : (n.includes('@') ? '' : n);
+    n = n.replace(/\s+(via|über)\s+.*$/i, '').replace(/^['"\s]+|['"\s]+$/g, '').trim();
+    const lastFirst = n.match(/^([^,]+),\s*(.+)$/); // „Müller, Hans“ → „Hans Müller“
+    if (lastFirst) n = lastFirst[2] + ' ' + lastFirst[1];
+    return n.includes('@') ? '' : n;
+  }
+
   function fillPlaceholders(text, record, asHtml) {
     const myName = nameOf(me) || '';
     const fromRaw = String(record.from || '');
-    const m = fromRaw.match(/^\s*"?([^"<]+?)"?\s*</);
-    const customer = m ? m[1].trim() : '';
+    const customer = customerName(fromRaw);
     const map = {
       MeinName: myName,
       MeinVorname: myName.split(' ')[0],
@@ -805,9 +815,15 @@
 
   function insertIntoCompose(t, root) {
     // Name des Empfängers (erster Empfänger) für {{KundeVorname}} / {{KundeName}}
-    const chip = root.querySelector('[email][name], [data-hovercard-id][data-name]');
-    const name = chip ? (chip.getAttribute('name') || chip.getAttribute('data-name') || '') : '';
-    const pseudoRecord = { from: name && !name.includes('@') ? `${name} <x>` : '' };
+    const main = mainArea();
+    let pseudoRecord;
+    if (cur.record && main && main.contains(root)) {
+      pseudoRecord = cur.record; // Antwort auf die geöffnete Mail → deren Absender
+    } else {
+      const chip = root.querySelector('[email][name], [data-hovercard-id][data-name]');
+      const name = chip ? (chip.getAttribute('name') || chip.getAttribute('data-name') || '') : '';
+      pseudoRecord = { from: name && !name.includes('@') ? `${name} <x>` : '' };
+    }
     const rich = TIRichText.isHtml(t.text);
     const filled = fillPlaceholders(t.text, pseudoRecord, rich);
     const html = rich ? TIRichText.clean(filled) : TIRichText.textToHtml(filled);

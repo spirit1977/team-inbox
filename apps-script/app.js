@@ -332,7 +332,7 @@ function resolve_(threadId) {
   return {
     key: messageKey_(first, threadId),
     subject: thread.getFirstMessageSubject() || '(kein Betreff)',
-    from: first.getFrom() || '',
+    from: realFrom_(first),
     inbox: matchInbox_(headerText),
   };
 }
@@ -682,7 +682,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
       // Kunde hat auf eine archivierte, aber noch offene Mail geantwortet → zurück in den Posteingang
       if (lastSync && !t.isInInbox() && t.getLastMessageDate().getTime() > lastSync) {
         const msgs = t.getMessages();
-        if (!teamAddrs[emailOf_(msgs[msgs.length - 1].getFrom())]) { t.moveToInbox(); t.markUnread(); }
+        if (!teamAddrs[emailOf_(realFrom_(msgs[msgs.length - 1]))]) { t.moveToInbox(); t.markUnread(); }
       }
       return;
     }
@@ -755,7 +755,7 @@ function applyRules_(mine, lastSync) {
     const key = messageKey_(first, t.getId());
     if (known[key]) return;                          // schon bearbeitet → Regeln nicht anwenden
     const subject = String(t.getFirstMessageSubject() || '').toLowerCase();
-    const from = String(first.getFrom() || '').toLowerCase();
+    const from = String(realFrom_(first)).toLowerCase();
     const headerText = [first.getTo(), first.getCc(), first.getHeader('List-Id')].join(' ').toLowerCase();
     const inbox = matchInbox_(headerText);
     const hits = rules.filter(r =>
@@ -775,7 +775,7 @@ function applyRules_(mine, lastSync) {
       if (table.rows.some(r => String(r.key) === key)) return; // jemand anderes war schneller
       const now = new Date();
       const row = {
-        key: key, subject: t.getFirstMessageSubject() || '', from: first.getFrom() || '', inbox: inbox,
+        key: key, subject: t.getFirstMessageSubject() || '', from: realFrom_(first), inbox: inbox,
         assignee: assignee, status: status, statusAt: status !== STATUS_NEW ? now : '',
         threadIds: '|' + t.getId() + '|', createdAt: now, updatedAt: now, updatedBy: SYSTEM_AUTHOR,
         tags: joinList_(tags),
@@ -791,7 +791,7 @@ function applyRules_(mine, lastSync) {
     if (created) {
       known[key] = true;
       applied.push(t.getFirstMessageSubject());
-      if (assignee && SEND_NOTIFICATIONS) notify_(assignee, SYSTEM_AUTHOR, { key: key, subject: t.getFirstMessageSubject() || '', from: first.getFrom() || '' }, 'Automatisch per Regel zugewiesen.');
+      if (assignee && SEND_NOTIFICATIONS) notify_(assignee, SYSTEM_AUTHOR, { key: key, subject: t.getFirstMessageSubject() || '', from: realFrom_(first) }, 'Automatisch per Regel zugewiesen.');
     }
   });
   return applied;
@@ -817,7 +817,7 @@ function reopenOnCustomerReply_(me, mine, lastSync) {
     if (!row) return;
     if (msgs.length < 2) return;                     // nur die erste Nachricht – das ist keine Antwort
     const last = msgs[msgs.length - 1];
-    if (teamAddrs[emailOf_(last.getFrom())]) return; // Antwort aus dem Team zählt nicht
+    if (teamAddrs[emailOf_(realFrom_(last))]) return; // Antwort aus dem Team zählt nicht
     const doneAt = row.statusAt instanceof Date ? row.statusAt : (row.updatedAt instanceof Date ? row.updatedAt : null);
     if (doneAt && last.getDate().getTime() <= doneAt.getTime()) return;
 
@@ -926,16 +926,43 @@ function messageKey_(msg, threadId) {
   return id || ('thread:' + threadId);
 }
 
+/**
+ * Echter Absender einer Nachricht. Bei Mails über eine Google-Gruppe schreibt Google den Absender
+ * oft um („Max Kunde über emoose.de <info@emoose.de>“) und legt den echten in eigene Kopfzeilen.
+ */
+function realFrom_(msg) {
+  const from = String(msg.getFrom() || '');
+  const header = (h) => String(tryIt_(() => msg.getHeader(h)) || '').trim();
+  const original = header('X-Original-From');
+  if (original) return original;
+  if (/\s(via|über)\s/i.test(from) || teamAddresses_()[emailOf_(from)]) {
+    const replyTo = header('Reply-To');
+    if (replyTo && !teamAddresses_()[emailOf_(replyTo)]) {
+      const name = (from.match(/^\s*"?'?([^'"<]+?)'?"?\s+(via|über)\s/i) || [])[1];
+      return name && replyTo.indexOf('<') < 0 ? name + ' <' + replyTo + '>' : replyTo;
+    }
+    const sender = header('X-Original-Sender');
+    if (sender && !teamAddresses_()[emailOf_(sender)]) {
+      const name = (from.match(/^\s*"?'?([^'"<]+?)'?"?\s+(via|über)\s/i) || [])[1];
+      return name ? name + ' <' + sender + '>' : sender;
+    }
+  }
+  return from;
+}
+
 function emailOf_(from) {
   const m = String(from || '').match(/<([^>]+)>/);
   return (m ? m[1] : String(from || '')).trim().toLowerCase();
 }
 
 /** Alle Adressen, deren Mails als „aus dem Team“ gelten: Mitarbeiter und Team-Postfächer. */
+let teamAddrCache_ = null; // pro Ausführung nur einmal lesen
 function teamAddresses_() {
+  if (teamAddrCache_) return teamAddrCache_;
   const set = {};
   readTeam_().forEach(t => { set[t.email] = true; });
   readInboxes_().forEach(ib => { set[ib.address] = true; });
+  teamAddrCache_ = set;
   return set;
 }
 
