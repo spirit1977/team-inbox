@@ -323,3 +323,26 @@ button.ti-tag:hover { filter: brightness(0.95); }
 #ti-sidebar .ti-prop-label { font-size: 12px; }
 #ti-sidebar .ti-dd, #ti-sidebar .ti-prop-val { font-size: 13px; }
 #ti-sidebar .ti-dd { gap: 6px; padding-left: 6px; }
+
+/* ------------------------------------------------ Feinschliff Größe & Abstände (Version 2.5.13) */
+/* Feste Werte – damit Reste älterer Versionen im noch offenen Gmail-Tab nichts verschieben */
+#ti-sidebar { height: auto !important; bottom: auto !important; font-size: 13px !important; line-height: 18px !important; }
+#ti-sidebar .ti-sb-head { padding: 8px 6px 8px 14px; }
+#ti-sidebar .ti-sb-title { font-size: 15px; }
+#ti-sidebar .ti-props { padding: 4px 10px 8px; }
+#ti-sidebar .ti-prop { min-height: 34px; grid-template-columns: 60px minmax(0, 1fr); gap: 4px; }
+#ti-sidebar .ti-prop-label { font-size: 11.5px; }
+#ti-sidebar .ti-dd, #ti-sidebar .ti-prop-val { font-size: 12.5px; min-height: 30px; }
+#ti-sidebar .ti-sec { padding: 10px 14px; }
+#ti-sidebar .ti-sec-title { font-size: 11.5px; margin-bottom: 6px; }
+#ti-sidebar .ti-note { padding: 6px 9px; font-size: 12.5px; line-height: 17px; }
+#ti-sidebar .ti-note-meta { font-size: 12px; }
+#ti-sidebar .ti-sys { font-size: 11.5px; line-height: 15px; }
+#ti-sidebar textarea, #ti-sidebar input[type=text], #ti-sidebar select { font-size: 12.5px; line-height: 18px; }
+#ti-sidebar .ti-btn { font-size: 13px; padding: 5px 14px; }
+#ti-sidebar .ti-tag { font-size: 11.5px; line-height: 18px; }
+
+/* Zugeklappte Leiste: höher und mit Beschriftung */
+#ti-tab { gap: 10px !important; padding: 12px 0 14px !important; width: 40px !important; min-height: 150px; box-sizing: border-box; }
+#ti-tab .ti-tab-logo, #ti-tab .ti-tab-who, #ti-tab .ti-tab-status { writing-mode: horizontal-tb !important; transform: none !important; }
+#ti-tab .ti-tab-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 500 12px var(--ti-font); color: var(--ti-blue); letter-spacing: .3px; }

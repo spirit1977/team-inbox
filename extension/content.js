@@ -237,7 +237,7 @@
       tab.id = 'ti-tab';
       tab.title = 'Team-Inbox aufklappen';
       tab.innerHTML = '<span class="ti-tab-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></svg></span>' +
-        '<span class="ti-tab-who"></span><span class="ti-tab-status"></span>';
+        '<span class="ti-tab-who"></span><span class="ti-tab-status"></span><span class="ti-tab-label">Team-Inbox</span>';
       tab.onclick = () => setSidebarOpen(true);
       document.body.appendChild(tab);
     }
@@ -289,7 +289,7 @@
     const inset = rightInset();
     sb.style.top = top + 'px';
     sb.style.maxHeight = Math.max(240, window.innerHeight - top - 16) + 'px'; // so hoch wie der Inhalt, nie über den Bildschirm
-    sb.style.right = (inset + 8) + 'px';
+    sb.style.right = (inset + 6) + 'px';
     sb.style.width = SIDEBAR_W + 'px';
     tab.style.top = (top + 12) + 'px';
     tab.style.right = inset + 'px';
@@ -308,11 +308,11 @@
     }
     if (want && main && !pushedMain && main.dataset.tiNoPush !== '1') {
       const before = main.getBoundingClientRect();
-      const gap = Math.max(0, Math.round(before.right - (window.innerWidth - inset - 8 - SIDEBAR_W - 8)));
+      const gap = Math.max(0, Math.round(before.right - (window.innerWidth - inset - 6 - SIDEBAR_W - 6)));
       if (gap > 0) {
         main.style.marginRight = gap + 'px';
         const after = main.getBoundingClientRect();
-        const ok = after.right <= window.innerWidth - inset - SIDEBAR_W - 8 + 4 && after.width > 360 && after.left === before.left;
+        const ok = after.right <= window.innerWidth - inset - 6 - SIDEBAR_W - 6 + 4 && after.width > 360 && after.left === before.left;
         if (ok) pushedMain = main;
         else { main.style.marginRight = ''; main.dataset.tiNoPush = '1'; }
       }
