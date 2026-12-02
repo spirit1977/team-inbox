@@ -348,6 +348,15 @@
   function renderChip() {
     const h = visibleHeading();
     if (!h || h.getAttribute('data-legacy-thread-id') !== cur.threadId) return;
+    hideTeamLabelChips(h);
+    // Nur noch zeigen, wenn es wichtig ist: Aktivierung nötig oder jemand antwortet gerade.
+    // Alles andere steht in der Leiste rechts.
+    const replyingNow = cur.record && presence.some((p) => p.state === 'replying');
+    if (configError !== 'AUTH' && !replyingNow) {
+      const old = document.getElementById('ti-chip');
+      if (old) old.remove();
+      return;
+    }
     let chip = document.getElementById('ti-chip');
     if (!chip || !h.parentElement.contains(chip)) {
       if (chip) chip.remove();
@@ -385,6 +394,21 @@
       chip.innerHTML = html;
       chip.title = sidebarOpen ? 'Team-Inbox einklappen' : 'Team-Inbox aufklappen';
       chip.classList.toggle('ti-chip-open', sidebarOpen);
+    }
+  }
+
+  /** Gmails Label-Chips „Team/…“ neben dem Betreff ausblenden – die Infos stehen in der Leiste rechts. */
+  function hideTeamLabelChips(h) {
+    const box = h.parentElement;
+    if (!box) return;
+    const clean = (t) => String(t || '').replace(/[×✕]/g, '').trim();
+    for (const el of box.querySelectorAll('*')) {
+      if (el.childElementCount || el.closest('#ti-chip')) continue;
+      const text = clean(el.textContent);
+      if (!/^Team\//.test(text)) continue;
+      let chip = el;
+      while (chip.parentElement && chip.parentElement !== box && clean(chip.parentElement.textContent) === text) chip = chip.parentElement;
+      if (chip !== h && !chip.contains(h) && chip.style.display !== 'none') chip.style.display = 'none';
     }
   }
 
@@ -713,18 +737,13 @@
     row.className = 'ti-compose-row';
     const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
     if (toolbar && toolbar.tagName === 'TR') {
-      // Als neue Tabellenzeile direkt unter Gmails Knopfzeile – so bleibt sie im Rahmen des Schreibfensters
-      const tr = document.createElement('tr');
-      tr.className = 'ti-compose-tr';
+      // In Gmails Knopfzeile, rechts vor dem Papierkorb – so bleibt alles im Rahmen des Schreibfensters
       const td = document.createElement('td');
-      td.colSpan = 99;
+      td.className = 'ti-compose-td';
       td.appendChild(row);
-      tr.appendChild(td);
-      toolbar.parentNode.insertBefore(tr, toolbar.nextSibling);
-      // linksbündig mit Gmails „Senden“-Knopf
-      const first = toolbar.querySelector('[role="button"], .T-I') || toolbar.querySelector('td');
-      const off = first ? Math.round(first.getBoundingClientRect().left - td.getBoundingClientRect().left) : 16;
-      row.style.paddingLeft = Math.max(0, Math.min(off, 48)) + 'px';
+      const cells = toolbar.querySelectorAll(':scope > td');
+      const last = cells[cells.length - 1];
+      if (last && cells.length > 1) toolbar.insertBefore(td, last); else toolbar.appendChild(td);
     } else if (toolbar && toolbar.parentNode) toolbar.parentNode.insertBefore(row, toolbar.nextSibling);
     else {
       const subj = root.querySelector('input[name="subjectbox"]');
@@ -760,7 +779,7 @@
       if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
       if (!isReplyHere && existing) existing.remove();
       const row = root.querySelector('.ti-compose-row');
-      if (row && !row.children.length) (row.closest('.ti-compose-tr') || row).remove();
+      if (row && !row.children.length) (row.closest('.ti-compose-td') || row).remove();
     }
   }
 
