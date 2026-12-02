@@ -471,7 +471,7 @@ function notify_(to, me, record, comment) {
       body: displayName_(me) + ' hat dir diese E-Mail zugewiesen:\n\n' +
             'Betreff: ' + record.subject + '\nVon: ' + record.from +
             (comment ? '\n\nNachricht von ' + displayName_(me) + ': ' + comment : '') +
-            '\n\nDu findest sie in deinem Posteingang und im Ordner „Team/Mir zugewiesen“.' + link,
+            '\n\nDu findest sie in deinem Posteingang und im Ordner des Postfachs unter deinem Namen.' + link,
     });
   } catch (err) {
     console.warn('Benachrichtigung fehlgeschlagen: ' + err);
@@ -484,7 +484,6 @@ function notify_(to, me, record, comment) {
  * Läuft im Postfach der aufrufenden Person:
  * - legt für jedes Team-Postfach, in dem sie Mitglied ist, Label + Filter an (bzw. aktualisiert sie)
  * - entfernt Label + Filter von Postfächern, in denen sie nicht mehr Mitglied ist
- * - pflegt das Label "Team/Mir zugewiesen"
  */
 function sync_(me, quick) {
   const props = PropertiesService.getUserProperties();
@@ -613,7 +612,7 @@ function sync_(me, quick) {
 
 /**
  * Zuweisungen im eigenen Postfach sichtbar machen:
- * - "Team/Mir zugewiesen" + Posteingang für alles, was mir offen zugewiesen ist
+ * - Posteingang für alles, was mir offen zugewiesen ist
  * - "Team/Zugewiesen/<Name>" für jede Person mit offenen Zuweisungen (Überblick fürs Team)
  * Geschlossene oder abgegebene Mails werden wieder aus dem Posteingang genommen –
  * aber nur, wenn das Script sie selbst dorthin gelegt hat.
@@ -644,24 +643,22 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
 
   const wanted = {};          // Labelname → { threadId: thread }
   const inboxWanted = {};     // threadId → thread
-  wanted[LABEL_ASSIGNED] = {};
   open.forEach(r => {
     const t = findThread(r.key);
     if (!t) return; // Mail liegt nicht in meinem Postfach
     const id = t.getId();
     const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
-    if (String(r.assignee).toLowerCase() === me) {
-      wanted[LABEL_ASSIGNED][id] = t;
-      inboxWanted[id] = t;
-    }
+    if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
   });
   props.setProperty('ti_threads', JSON.stringify(newCache));
 
   // Alle von uns verwalteten Zuweisungs-Labels abgleichen
   const names = {};
   Object.keys(wanted).forEach(n => { names[n] = true; });
-  labels.forEach(l => { if (isPersonLabel_(l.name, inboxes) || l.name === LABEL_ASSIGNED) names[l.name] = true; });
+  labels.forEach(l => { if (isPersonLabel_(l.name, inboxes)) names[l.name] = true; });
+  // „Team/Mir zugewiesen“ gibt es nicht mehr – steht schon unter den einzelnen Postfächern
+  labels.filter(l => l.name === LABEL_ASSIGNED).forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
   const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
   if (anyWanted) ensureLabel(LABEL_PARENT);
   // Übergeordnete Ordner anlegen (z. B. „Team/Info“ für „Team/Info/Mark …“)
@@ -729,7 +726,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const byPerson = labels.find(l => l.name === LABEL_BY_PERSON);
   if (!stillByPerson && byPerson) tryIt_(() => Gmail.Users.Labels.remove('me', byPerson.id));
 
-  report.assigned = Object.keys(wanted[LABEL_ASSIGNED]).length;
+  report.assigned = Object.keys(inboxWanted).length;
 }
 
 /**

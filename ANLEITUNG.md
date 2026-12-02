@@ -32,7 +32,7 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
 - **Ordner links in Gmail:**
   - **Team/Info**, **Team/Fulfillment**: alle Mails an das jeweilige Postfach
   - **Team/Info/Geschlossen** usw.: die geschlossenen Mails des jeweiligen Postfachs
-  - **Team/Mir zugewiesen**: deine offenen Mails. Sie liegen außerdem in deinem Posteingang.
+  - **Team/<Postfach>/<Name>**: die offenen Mails dieser Person in diesem Postfach. Deine eigenen liegen außerdem in deinem Posteingang.
   - **Team/Info/<Name>** usw.: was jede Person in diesem Postfach offen hat (die orange Zahl daneben zeigt die Anzahl)
 - **Senden & schließen:** Im Antwortfenster steht neben „Senden“ der Knopf **„Senden & schließen“**. Er schickt die Antwort und
   setzt die Mail danach auf „Geschlossen“. Über den kleinen Pfeil ▾ gibt es zusätzlich **„Senden, schließen & Zuweisung aufheben“**.

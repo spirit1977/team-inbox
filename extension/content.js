@@ -11,7 +11,6 @@
   let team = [];
   let inboxes = [];
   let labelNames = {}; // Kurznamen der Personen in den Gmail-Ordnern
-  let folderCounts = null; // vom letzten Abgleich: wie viele Mails wirklich in den Personen-Ordnern liegen
   let allTags = [];
   let templates = [];
   let me = '';
@@ -903,44 +902,11 @@
    * Gmail zeigt neben Ordnern nur ungelesene Mails. Wir schreiben dazu, wie viele Mails jede Person
    * offen hat (Neu + Ausstehend) – wie die Team-Ansicht bei Hiver.
    */
+  /** Früher eigene Zahlen an den Personen-Ordnern – nicht mehr nötig (Gmail zeigt selbst die ungelesenen). Alte Reste entfernen. */
   function decorateNav() {
-    const links = document.querySelectorAll('a[href*="#label/Team%2F"], a[href*="#label/Team/"]');
-    if (!links.length) return;
-    // offene Zuweisungen (Neu + Ausstehend) je Postfach und Person zählen – jede Mail nur einmal
-    const seen = new Set();
-    const counts = {}; // „Postfachname/Person“ bzw. „Zugewiesen/Person“ → { open, pending }
-    for (const r of listMap.values()) {
-      if (seen.has(r.key)) continue;
-      seen.add(r.key);
-      if (!r.assignee || statusOf(r) === 'geschlossen') continue;
-      const ib = inboxOf(r.inbox);
-      const k = (ib ? ib.name : 'Zugewiesen') + '/' + (labelNames[String(r.assignee).toLowerCase()] || nameOf(r.assignee)).replace(/[\/\\]/g, '-');
-      counts[k] = counts[k] || { open: 0, pending: 0 };
-      counts[k].open++;
-      if (statusOf(r) === 'ausstehend') counts[k].pending++;
-    }
-    for (const a of links) {
-      let path = '';
-      try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
-      const parts = path.split('/');
-      // nur Personen-Ordner: Team/<Postfach>/<Person> oder Team/Zugewiesen/<Person>
-      if (parts.length !== 3 || parts[0] !== 'Team' || parts[2] === 'Geschlossen') continue;
-      if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
-      const c = Object.assign({ open: 0, pending: 0 }, counts[parts[1] + '/' + parts[2]]);
-      if (folderCounts) c.open = folderCounts[path] || 0; // Ordnerinhalt hat Vorrang
-      c.pending = Math.min(c.pending, c.open);
-      let badge = a.querySelector('.ti-navcount');
-      if (!badge) {
-        badge = document.createElement('span');
-        badge.className = 'ti-navcount';
-        a.appendChild(badge);
-      }
-      const text = c.open ? String(c.open) : '';
-      if (badge.textContent !== text) badge.textContent = text;
-      badge.title = `${c.open} offen` + (c.pending ? `, davon ${c.pending} ausstehend` : '');
-      badge.hidden = !c.open;
-    }
+    document.querySelectorAll('.ti-navcount').forEach((b) => b.remove());
   }
+
 
   // ------------------------------------------------------------ Posteingangsliste
 
@@ -1160,8 +1126,6 @@
 
   async function renderSendAsCard() {
     const { lastSyncResult, sendAsLater = {} } = await store('local', 'get', ['lastSyncResult', 'sendAsLater']);
-    const pc = lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.personCounts;
-    if (pc) { folderCounts = pc; decorateNav(); }
     const list = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.sendAs) || [];
     const item = list.find((x) => !x.ok && !(sendAsLater[x.address] > Date.now()));
     let card = document.getElementById('ti-sendas');
