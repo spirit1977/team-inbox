@@ -380,3 +380,9 @@ button.ti-tag:hover { filter: brightness(0.95); }
 #ti-sidebar .ti-prop:has(.ti-tagmenu) > .ti-prop-label { padding-top: 8px; }
 #ti-tab .ti-tab-nobody { background: #e8eaed !important; color: #5f6368 !important; display: inline-flex; align-items: center; justify-content: center; }
 #ti-tab .ti-tab-label { color: var(--ti-text) !important; font-weight: 500; white-space: nowrap; }
+
+/* Warnung: falscher Absender bei Team-Mails */
+.ti-from-warn { margin: 6px 16px; padding: 8px 12px; border-radius: 8px; background: #fce8e6; color: #a50e0e; font: 13px/18px "Google Sans", Roboto, Arial, sans-serif; }
+.ti-from-warn a { color: #a50e0e; font-weight: 600; }
+.ti-from-warn.ti-flash { animation: ti-flash .6s ease 2; }
+@keyframes ti-flash { 50% { background: #f6aea9; } }

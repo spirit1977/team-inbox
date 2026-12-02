@@ -65,7 +65,21 @@
     try { return chrome.storage[area][op](arg).catch(() => ({})); } catch (e) { return Promise.resolve({}); }
   }
 
+  /** E-Mail-Adresse des Gmail-Kontos in diesem Tab (steht im Fenstertitel, z. B. „Posteingang - name@firma.de - Gmail“). */
+  function pageAccount() {
+    const m = document.title.match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
+    return m ? m[0].toLowerCase() : '';
+  }
+  /** Ist dieser Tab ein anderes Konto (z. B. privates @gmail.com) als das Firmenkonto der Team-Inbox? */
+  function isForeign() {
+    const acct = pageAccount();
+    if (!acct) return false;
+    if (/@(gmail|googlemail)\.com$/.test(acct)) return true;
+    return !!(me && acct !== me);
+  }
+
   function api(action, data = {}) {
+    if (isForeign()) return Promise.reject(Object.assign(new Error('Anderes Konto'), { code: 'FOREIGN' }));
     return new Promise((resolve, reject) => {
       send({ type: 'api', payload: { action, ...data } }, (r, lastError) => {
         if (lastError) return reject(new Error('Die Erweiterung wurde aktualisiert. Bitte Gmail neu laden.'));
@@ -140,6 +154,7 @@
   }
 
   function requestSync(force, quick) {
+    if (isForeign()) return;
     send({ type: 'sync', force: !!force, quick: !!quick });
   }
   function syncFolders() { requestSync(false); }
@@ -885,6 +900,7 @@
       const existing = root.querySelector('.ti-sendclose');
       if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
       if (!isReplyHere && existing) existing.remove();
+      checkFromAddress(root, isReplyHere ? cur.record : null);
       const row = root.querySelector('.ti-compose-row');
       if (row && !row.children.length) (row.closest('.ti-compose-td') || row).remove();
     }
@@ -908,6 +924,59 @@
     return wrap;
   }
 
+  // ---------------------------------------------------------- Absender prüfen: Team-Mails nur von der Team-Adresse beantworten
+  let sendAsStatus = []; // vom letzten Abgleich: [{ address, ok }]
+  const isSendControl = (el) => {
+    const b = el && el.closest && el.closest('[role="button"], .T-I');
+    if (!b || b.closest('.ti-sendclose, .ti-compose-tpl, .ti-from-warn')) return false;
+    if (b.classList.contains('aoO')) return true;
+    return /^(senden|send)\b/i.test((b.getAttribute('aria-label') || b.getAttribute('data-tooltip') || b.textContent || '').trim());
+  };
+  function fromOf(root) {
+    const inp = root.querySelector('input[name="from"]');
+    const m = inp && String(inp.value || '').match(/[\w.+-]+@[\w-]+(\.[\w-]+)+/);
+    return m ? m[0].toLowerCase() : '';
+  }
+  function checkFromAddress(root, rec) {
+    const team = rec && rec.inbox ? String(rec.inbox).toLowerCase() : '';
+    let problem = '';
+    if (team) {
+      const from = fromOf(root);
+      const st = sendAsStatus.find((x) => x.address === team);
+      if (st && !st.ok) problem = 'setup';
+      else if (from && from !== team) problem = 'wrong:' + from;
+    }
+    root.dataset.tiFromBad = problem ? '1' : '';
+    let warn = root.querySelector('.ti-from-warn');
+    if (!problem) { if (warn) warn.remove(); return; }
+    if (!warn) {
+      warn = document.createElement('div');
+      warn.className = 'ti-from-warn';
+      const row = root.querySelector('tr.btC, .btC');
+      const host = row && row.closest('table') ? row.closest('table') : null;
+      if (host && host.parentNode) host.parentNode.insertBefore(warn, host); else root.appendChild(warn);
+    }
+    if (warn.dataset.sig === problem + team) return;
+    warn.dataset.sig = problem + team;
+    warn.innerHTML = problem === 'setup'
+      ? `⚠ Antworten von <b>${esc(team)}</b> ist bei dir noch nicht eingerichtet – Senden ist gesperrt, damit der Kunde keine Antwort von deiner eigenen Adresse bekommt. <a href="#settings/accounts">Jetzt einrichten</a>`
+      : `⚠ Du antwortest gerade als <b>${esc(problem.slice(6))}</b>. Bitte oben bei „Von“ <b>${esc(team)}</b> auswählen – vorher ist Senden gesperrt.`;
+    if (!root.dataset.tiFromGuard) {
+      root.dataset.tiFromGuard = '1';
+      const block = (e) => {
+        if (root.dataset.tiFromBad !== '1') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const w = root.querySelector('.ti-from-warn');
+        if (w) { w.classList.remove('ti-flash'); void w.offsetWidth; w.classList.add('ti-flash'); }
+      };
+      root.addEventListener('click', (e) => { if (isSendControl(e.target)) block(e); }, true);
+      root.addEventListener('mousedown', (e) => { if (isSendControl(e.target)) block(e); }, true);
+      root.addEventListener('mouseup', (e) => { if (isSendControl(e.target)) block(e); }, true);
+      root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) block(e); }, true);
+    }
+  }
+
   function gmailSendButton(root) {
     const own = (b) => b.closest('.ti-sendclose, .ti-compose-tpl');
     const byClass = [...root.querySelectorAll('.T-I.aoO')].find((b) => !own(b));
@@ -918,6 +987,8 @@
 
   async function sendAndClose(root, unassign) {
     const threadId = cur.threadId;
+    checkFromAddress(root, cur.record);
+    if (root.dataset.tiFromBad === '1') return; // falscher Absender → Hinweis steht schon da
     const send = gmailSendButton(root);
     if (!send || !cur.record) return;
     const wrap = root.querySelector('.ti-sendclose');
@@ -1283,6 +1354,7 @@
     const pc = lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.personCounts;
     if (pc) { folderCounts = pc; decorateNav(); }
     const list = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.sendAs) || [];
+    sendAsStatus = list.map((x) => ({ address: String(x.address).toLowerCase(), ok: !!x.ok }));
     const item = list.find((x) => !x.ok && !(sendAsLater[x.address] > Date.now()));
     let card = document.getElementById('ti-sendas');
     if (!item || configError) { if (card) card.remove(); return; }
@@ -1358,6 +1430,12 @@
   // ------------------------------------------------------------ Hauptschleife
 
   function tick() {
+    if (isForeign()) { // privates/anderes Konto: Team-Inbox komplett ausblenden
+      for (const id of ['ti-sidebar', 'ti-tab', 'ti-chip', 'ti-cards']) { const el = document.getElementById(id); if (el) el.remove(); }
+      document.querySelectorAll('.ti-compose-td, .ti-compose-row, .ti-navcount, .ti-badge, .ti-from-warn').forEach((el) => el.remove());
+      if (pushedMain) { pushedMain.style[pushedProp] = pushedOld; pushedMain = null; }
+      return;
+    }
     const h = visibleHeading();
     if (h) {
       const id = h.getAttribute('data-legacy-thread-id');
@@ -1418,7 +1496,7 @@
   every(ping, PING_MS);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); refreshList(false); } });
   // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
-  every(() => decorateComposers(), 1500);
+  every(() => { if (isForeign()) tick(); else decorateComposers(); }, 1500);
 
   // Team-Ordner links in Gmail abgleichen (Hintergrund drosselt auf alle 4 Minuten)
   syncFolders();
