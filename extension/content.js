@@ -408,7 +408,10 @@
       if (!/^Team\//.test(text)) continue;
       let chip = el;
       while (chip.parentElement && chip.parentElement !== box && clean(chip.parentElement.textContent) === text) chip = chip.parentElement;
-      if (chip !== h && !chip.contains(h) && chip.style.display !== 'none') chip.style.display = 'none';
+      if (chip === h || chip.contains(h)) continue;
+      chip.style.display = 'none';
+      // Gmails „×“ (Label entfernen) steht direkt dahinter – ebenfalls ausblenden
+      for (let x = chip.nextElementSibling; x && !clean(x.textContent); x = x.nextElementSibling) x.style.display = 'none';
     }
   }
 
@@ -1265,6 +1268,8 @@
   observer.observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', schedule);
   every(() => refreshList(false), LIST_REFRESH_MS);
+  // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
+  every(() => decorateComposers(), 1500);
 
   // Team-Ordner links in Gmail abgleichen (Hintergrund drosselt auf alle 4 Minuten)
   syncFolders();
