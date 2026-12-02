@@ -228,6 +228,11 @@ function renderLabelNames() {
     btn.disabled = true;
     try {
       const res = await api('adminSetConfig', { labelNames: out });
+      if (!res.config || !res.config.labelNames) {
+        // Das Script hat sich noch nicht aktualisiert (dauert nach einer neuen Version bis zu 10 Minuten)
+        btn.disabled = false;
+        return msg(lnMsg, 'warn', 'Noch nicht gespeichert: Das Script lädt gerade die neue Version. Bitte in ca. 10 Minuten noch einmal auf „Kurznamen speichern“ klicken.');
+      }
       admin.config = res.config;
       msg(lnMsg, 'ok', 'Gespeichert. Die Ordner in Gmail werden innerhalb von ca. 5 Minuten umbenannt.');
     } catch (e) { msg(lnMsg, 'err', e.message); }
