@@ -1379,6 +1379,7 @@
   every(() => refreshList(false), LIST_REFRESH_MS);
   // Schnelle Abfrage: nur wenn Gmail sichtbar ist (im Hintergrund bremst Chrome ohnehin)
   let lastVer = null;
+  let lastCodeVer = null;
   let pinging = false;
   const ping = async () => {
     if (pinging || configError || document.visibilityState !== 'visible') return;
@@ -1387,6 +1388,11 @@
       const d = await api('ping');
       if (lastVer !== null && d && d.v !== lastVer) refreshList(true);
       lastVer = d ? d.v : lastVer;
+      // Neue Script-Version ist live → einmal komplett abgleichen, damit Änderungen sofort greifen
+      if (d && d.cv !== undefined) {
+        if (lastCodeVer !== null && d.cv !== lastCodeVer) { requestSync(true); refreshList(true); }
+        lastCodeVer = d.cv;
+      }
     } catch (e) { /* nächster Versuch in ein paar Sekunden */ }
     pinging = false;
   };

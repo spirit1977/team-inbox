@@ -111,11 +111,33 @@ function respond_(raw) {
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
 
+/**
+ * Neue Version von GitHub schneller übernehmen: höchstens einmal pro Minute nachsehen (statt alle 5 Minuten im Lader).
+ * Nutzt die Hilfsfunktionen des Laders (Code.gs) – fehlen sie, passiert einfach nichts.
+ */
+function maybeRefreshCode_() {
+  if (typeof getChunked_ !== 'function' || typeof putChunked_ !== 'function' || typeof APP_URL === 'undefined') return;
+  const cache = CacheService.getScriptCache();
+  if (cache.get('ti_codecheck')) return;
+  cache.put('ti_codecheck', '1', 60);
+  const res = UrlFetchApp.fetch(APP_URL + '?v=' + Math.floor(Date.now() / 60000), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) return;
+  const code = res.getContentText();
+  if (code.indexOf('TEAM_INBOX_APP') < 0 || code === getChunked_(cache, 'app:fresh')) return;
+  putChunked_(cache, 'app:fresh', code, 300);
+  putChunked_(cache, 'app:backup', code, 21600);
+  cache.put('ti_codever', String(Date.now()), 21600); // Erweiterungen gleichen daraufhin sofort ab
+}
+
 const CHANGING_ACTIONS_ = { assign: 1, status: 1, addNote: 1, tag: 1, adminSetConfig: 1, adminSaveInbox: 1, adminRemoveInbox: 1, adminDeleteTag: 1, rulesSave: 1, templatesSave: 1 };
 
 function route_(req) {
   // Ganz schnelle Abfrage „hat sich etwas geändert?“ – ohne Tabelle, nur Zwischenspeicher
-  if (req.action === 'ping') return { v: CacheService.getScriptCache().get('ti_ver') || '0' };
+  if (req.action === 'ping') {
+    tryIt_(maybeRefreshCode_);
+    const c = CacheService.getScriptCache();
+    return { v: c.get('ti_ver') || '0', cv: c.get('ti_codever') || '0' };
+  }
 
   const me = String(Session.getActiveUser().getEmail() || '').toLowerCase();
   if (!me) throw new Error('Benutzer unbekannt. Bitte die Team-Inbox in Gmail einmal aktivieren.');
