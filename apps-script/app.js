@@ -149,8 +149,10 @@ function route_(req) {
         else text = (previous ? 'hat die Mail weitergegeben an ' : 'hat die Mail zugewiesen an ') + displayName_(assignee);
         appendNote_(req.key, me, text + (comment ? ': „' + comment + '“' : ''), 'system');
       });
-      if (SEND_NOTIFICATIONS && assignee && assignee !== me && assignee !== previous) {
-        notify_(assignee, me, record, comment);
+      // Mails aus einem Team-Postfach hat jeder schon in seinem eigenen Postfach – sie wandern beim Abgleich
+      // automatisch in den Posteingang der Person. Nur persönliche Mails (die nur ich habe) werden weitergeleitet.
+      if (SEND_NOTIFICATIONS && assignee && assignee !== me && assignee !== previous && !record.inbox && req.threadId) {
+        tryIt_(() => forwardToAssignee_(me, assignee, req.threadId, record, comment), e => console.warn('Weiterleiten: ' + e.message));
       }
       // Selbst übernommen → sofort in den eigenen Posteingang und Ordner legen (ohne auf den Abgleich zu warten)
       if (assignee === me && req.threadId) tryIt_(() => inboxNow_(me, req.threadId, record), e => console.warn('Sofort einsortieren: ' + e.message));
@@ -475,22 +477,35 @@ function displayName_(email) {
   return (t && t.name) || String(email).split('@')[0];
 }
 
-function notify_(to, me, record, comment) {
-  try {
-    const link = record.key.indexOf('thread:') === 0 ? '' :
-      '\n\nÖffnen: https://mail.google.com/mail/u/0/#search/rfc822msgid%3A' + encodeURIComponent(record.key);
-    MailApp.sendEmail({
-      to: to,
-      subject: '[Team-Inbox] Dir zugewiesen: ' + record.subject,
-      name: 'Team-Inbox',
-      body: displayName_(me) + ' hat dir diese E-Mail zugewiesen:\n\n' +
-            'Betreff: ' + record.subject + '\nVon: ' + record.from +
-            (comment ? '\n\nNachricht von ' + displayName_(me) + ': ' + comment : '') +
-            '\n\nDu findest sie in deinem Posteingang und im Ordner des Postfachs unter deinem Namen.' + link,
+/**
+ * Persönliche Mail jemandem zuweisen: Die Person hat diese Mail nicht in ihrem Postfach – also echt weiterleiten.
+ * Die weitergeleitete Mail bekommt einen eigenen Eintrag, der ihr zugewiesen ist (Posteingang + Ordner + Leiste).
+ */
+function forwardToAssignee_(me, assignee, threadId, record, comment) {
+  const t = GmailApp.getThreadById(String(threadId));
+  if (!t) return;
+  const msgs = t.getMessages();
+  const m = msgs[msgs.length - 1];
+  const started = Date.now();
+  m.forward(assignee);
+  // Die gesendete Weiterleitung suchen, um ihr einen eigenen Eintrag zu geben
+  let sent = null;
+  for (let i = 0; i < 5 && !sent; i++) {
+    Utilities.sleep(800);
+    GmailApp.search('in:sent to:' + assignee + ' newer_than:1d', 0, 5).some(th => {
+      const last = th.getMessages().slice(-1)[0];
+      if (last.getDate().getTime() >= started - 5000) { sent = last; return true; }
+      return false;
     });
-  } catch (err) {
-    console.warn('Benachrichtigung fehlgeschlagen: ' + err);
   }
+  if (!sent) return;
+  const key = messageKey_(sent, sent.getThread().getId());
+  update_({ key: key, subject: sent.getSubject(), from: record.from, inbox: '' }, me, row => {
+    row.assignee = assignee;
+    row.status = STATUS_NEW;
+    row.statusAt = new Date();
+  }, () => appendNote_(key, me, 'hat die Mail an ' + displayName_(assignee) + ' weitergeleitet und zugewiesen' + (comment ? ': „' + comment + '“' : ''), 'system'));
+  appendNote_(record.key, me, 'hat die Mail an ' + displayName_(assignee) + ' weitergeleitet (persönliche Mail)', 'system');
 }
 
 // ---------------------------------------------------------------- Gmail-Ordner je Person
@@ -830,7 +845,6 @@ function applyRules_(mine, lastSync) {
     if (created) {
       known[key] = true;
       applied.push(t.getFirstMessageSubject());
-      if (assignee && SEND_NOTIFICATIONS) notify_(assignee, SYSTEM_AUTHOR, { key: key, subject: t.getFirstMessageSubject() || '', from: realFrom_(first) }, 'Automatisch per Regel zugewiesen.');
     }
   });
   return applied;
