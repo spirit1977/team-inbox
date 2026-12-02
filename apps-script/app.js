@@ -1047,7 +1047,9 @@ function applyRules_(mine, lastSync) {
       (!r.inbox || r.inbox === inbox));
     if (!hits.length) return;
 
-    const assignee = (hits.find(r => r.assignee) || {}).assignee || '';
+    // Regel darf nur an Mitglieder des Postfachs zuweisen (andere haben die Mail gar nicht in ihrem Postfach)
+    const ibRule = mine.find(i => i.address === inbox);
+    const assignee = ((hits.find(r => r.assignee && (!ibRule || !ibRule.members.length || ibRule.members.indexOf(r.assignee) >= 0)) || {}).assignee) || '';
     const status = (hits.find(r => r.status) || {}).status || STATUS_NEW;
     const tags = [];
     hits.forEach(r => { if (r.tag && tags.every(x => x.toLowerCase() !== r.tag.toLowerCase())) tags.push(ensureTag_(r.tag, SYSTEM_AUTHOR)); });
