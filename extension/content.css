@@ -347,9 +347,11 @@ button.ti-tag:hover { filter: brightness(0.95); }
 #ti-tab .ti-tab-logo, #ti-tab .ti-tab-who, #ti-tab .ti-tab-status { writing-mode: horizontal-tb !important; transform: none !important; }
 #ti-tab .ti-tab-label { writing-mode: vertical-rl; transform: rotate(180deg); font: 500 12px var(--ti-font); color: var(--ti-blue); letter-spacing: .3px; }
 
-/* ------------------------------------------------ Eigene Farbe für unsere Knöpfe im Schreibfenster (2.5.14) */
-/* Lila statt Gmail-Blau – damit man „Senden & schließen“ und „Vorlage“ nicht mit Gmail-Knöpfen verwechselt */
-.ti-sendclose { background: #7b3fe4 !important; color: #fff !important; }
-.ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(0,0,0,.14) !important; }
-.ti-compose-tpl { border-color: #7b3fe4 !important; color: #6a2fd4 !important; background: #f3ecff !important; }
-.ti-compose-tpl:hover { background: #e7dcff !important; }
+/* ------------------------------------------------ Eigene Farbe für unsere Knöpfe im Schreibfenster */
+/* eMoose-Grün statt Gmail-Blau – damit man „Senden & schließen“ und „Vorlage“ nicht mit Gmail-Knöpfen verwechselt.
+   Auf dem hellen Grün ist die Schrift dunkel, damit sie gut lesbar bleibt. */
+.ti-sendclose { background: #93d62e !important; color: #1b2a06 !important; }
+.ti-sendclose .ti-sc-more { border-left-color: rgba(27,42,6,.25) !important; }
+.ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(0,0,0,.08) !important; }
+.ti-compose-tpl { border-color: #93d62e !important; color: #3b6400 !important; background: #f1fae2 !important; }
+.ti-compose-tpl:hover { background: #e3f5c4 !important; }
