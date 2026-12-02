@@ -199,6 +199,46 @@ function renderInboxes() {
     inboxesEl.innerHTML = '<p>Noch keine Team-Postfächer. Klicke auf „+ Postfach hinzufügen“.</p>';
   }
   admin.inboxes.forEach((ib) => inboxesEl.appendChild(inboxCard(ib, false)));
+  renderLabelNames();
+}
+
+/** Kurznamen der Personen für die Gmail-Ordner (z. B. „Team/Info/Mark“ statt „Team/Info/Mark von Fritschen“). */
+function renderLabelNames() {
+  const box = document.getElementById('labelNamesBox');
+  const names = (admin.config && admin.config.labelNames) || {};
+  const card = document.createElement('div');
+  card.className = 'inbox';
+  card.innerHTML = `
+    <p style="margin:0 0 10px">Lange Namen werden links in Gmail abgeschnitten. Trage hier einen kurzen Namen ein –
+      der Ordner heißt dann z. B. <b>Team/Info/Mark</b>. Leer lassen = voller Name.</p>
+    <div class="lnames">
+      ${admin.team.map((t) => `
+        <label class="lname"><span>${esc(t.name || t.email)}<br><span class="sub">${esc(t.email)}</span></span>
+          <input type="text" maxlength="40" data-email="${esc(t.email)}" placeholder="(voller Name)" value="${esc(names[t.email] || '')}"></label>`).join('')}
+    </div>
+    <div class="row"><button class="primary lnSave">Kurznamen speichern</button></div>
+    <div class="msg" id="lnMsg"></div>`;
+  card.querySelector('.lnSave').onclick = async (ev) => {
+    const btn = ev.currentTarget;
+    const out = {};
+    card.querySelectorAll('input[data-email]').forEach((i) => { if (i.value.trim()) out[i.dataset.email] = i.value.trim(); });
+    const vals = Object.values(out).map((v) => v.toLowerCase());
+    const lnMsg = card.querySelector('#lnMsg');
+    if (new Set(vals).size !== vals.length) return msg(lnMsg, 'err', 'Zwei Personen haben denselben Kurznamen – bitte unterschiedliche Namen wählen.');
+    btn.disabled = true;
+    try {
+      const res = await api('adminSetConfig', { labelNames: out });
+      admin.config = res.config;
+      msg(lnMsg, 'ok', 'Gespeichert. Die Ordner in Gmail werden innerhalb von ca. 5 Minuten umbenannt.');
+    } catch (e) { msg(lnMsg, 'err', e.message); }
+    btn.disabled = false;
+  };
+  box.innerHTML = '';
+  box.appendChild(card);
+  collapsible(card, 'labelnames', {
+    title: () => 'Kurznamen in den Gmail-Ordnern',
+    sub: () => { const n = Object.keys((admin.config && admin.config.labelNames) || {}).length; return n ? n + ' festgelegt' : 'z. B. „Mark“ statt „Mark von Fritschen“'; },
+  });
 }
 
 function inboxCard(ib, isNew) {

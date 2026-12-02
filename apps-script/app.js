@@ -261,7 +261,16 @@ function route_(req) {
 
     case 'adminSetConfig':
       requireAdmin_(me);
-      PropertiesService.getScriptProperties().setProperty('extensionUrl', String(req.extensionUrl || '').trim());
+      if (req.extensionUrl !== undefined) PropertiesService.getScriptProperties().setProperty('extensionUrl', String(req.extensionUrl || '').trim());
+      if (req.labelNames) {
+        const clean = {};
+        Object.keys(req.labelNames).forEach(e => {
+          const v = String(req.labelNames[e] || '').trim().replace(/[\/\\]/g, '-').slice(0, 40);
+          if (v) clean[String(e).toLowerCase()] = v;
+        });
+        PropertiesService.getScriptProperties().setProperty('labelNames', JSON.stringify(clean));
+        labelNamesCache_ = null;
+      }
       return { config: config_() };
 
     default:
@@ -278,6 +287,7 @@ function meta_(me) {
     inboxes: readInboxes_().map(ib => ({ address: ib.address, name: ib.name, members: ib.members })),
     tags: readTags_(),
     templates: readTemplates_(),
+    labelNames: labelNames_(),
   };
 }
 
@@ -881,7 +891,7 @@ function applyStatusChanges_(mine, lastSync) {
  * Mails ohne Team-Postfach (persönliche Mails, die jemand zugewiesen hat) landen unter „Team/Zugewiesen/<Person>“.
  */
 function personLabelOf_(record, inboxes) {
-  const who = displayName_(record.assignee).replace(/[\/\\]/g, '-');
+  const who = labelNameOf_(record.assignee);
   const ib = inboxes.find(i => i.address === String(record.inbox || ''));
   return ib ? LABEL_PARENT + '/' + ib.name + '/' + who : LABEL_BY_PERSON + '/' + who;
 }
@@ -1011,7 +1021,18 @@ function sendAsStatus_(me, mine) {
 // ---------------------------------------------------------------- Willkommens-Mail
 
 function config_() {
-  return { extensionUrl: PropertiesService.getScriptProperties().getProperty('extensionUrl') || '' };
+  return { extensionUrl: PropertiesService.getScriptProperties().getProperty('extensionUrl') || '', labelNames: labelNames_() };
+}
+
+/** Kurznamen für die Gmail-Ordner (z. B. „Mark“ statt „Mark von Fritschen“), vom Admin in den Optionen festgelegt. */
+let labelNamesCache_ = null;
+function labelNames_() {
+  if (!labelNamesCache_) labelNamesCache_ = tryIt_(() => JSON.parse(PropertiesService.getScriptProperties().getProperty('labelNames') || '{}')) || {};
+  return labelNamesCache_;
+}
+function labelNameOf_(email) {
+  email = String(email || '').toLowerCase();
+  return (labelNames_()[email] || displayName_(email)).replace(/[\/\\]/g, '-');
 }
 
 function sendWelcome_(to, ib, me, webAppUrl) {

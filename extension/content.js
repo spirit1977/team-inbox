@@ -10,6 +10,7 @@
 
   let team = [];
   let inboxes = [];
+  let labelNames = {}; // Kurznamen der Personen in den Gmail-Ordnern
   let allTags = [];
   let templates = [];
   let me = '';
@@ -79,6 +80,7 @@
   function applyMeta(data) {
     if (data && data.team) team = data.team;
     if (data && data.inboxes) inboxes = data.inboxes;
+    if (data && data.labelNames) labelNames = data.labelNames;
     if (data && data.tags) allTags = data.tags;
     if (data && data.templates) templates = data.templates;
     if (data && data.me) me = String(data.me).toLowerCase();
@@ -902,7 +904,7 @@
       seen.add(r.key);
       if (!r.assignee || statusOf(r) === 'geschlossen') continue;
       const ib = inboxOf(r.inbox);
-      const k = (ib ? ib.name : 'Zugewiesen') + '/' + nameOf(r.assignee).replace(/[\/\\]/g, '-');
+      const k = (ib ? ib.name : 'Zugewiesen') + '/' + (labelNames[String(r.assignee).toLowerCase()] || nameOf(r.assignee)).replace(/[\/\\]/g, '-');
       counts[k] = counts[k] || { open: 0, pending: 0 };
       counts[k].open++;
       if (statusOf(r) === 'ausstehend') counts[k].pending++;
