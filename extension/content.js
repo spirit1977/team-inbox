@@ -200,7 +200,7 @@
 
   // ------------------------------------------------------------ Seitenleiste rechts + Chip am Betreff
 
-  const SIDEBAR_W = 300;
+  const SIDEBAR_W = 280;
   let sidebarOpen = true;
   let pushedMain = null; // Gmail-Hauptbereich, den wir zur Seite gerückt haben
   store('local', 'get', 'sidebarOpen').then(({ sidebarOpen: v }) => {
@@ -236,7 +236,8 @@
       const tab = document.createElement('button');
       tab.id = 'ti-tab';
       tab.title = 'Team-Inbox aufklappen';
-      tab.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.4 7.4 10.8 12l4.6 4.6L14 18l-6-6 6-6z"/></svg><span>Team</span>';
+      tab.innerHTML = '<span class="ti-tab-logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M16 11a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm-8 0a3 3 0 1 0-3-3 3 3 0 0 0 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></svg></span>' +
+        '<span class="ti-tab-who"></span><span class="ti-tab-status"></span>';
       tab.onclick = () => setSidebarOpen(true);
       document.body.appendChild(tab);
     }
@@ -287,11 +288,13 @@
     const top = main ? Math.max(56, Math.round(main.getBoundingClientRect().top)) : 64;
     const inset = rightInset();
     sb.style.top = top + 'px';
+    sb.style.maxHeight = Math.max(240, window.innerHeight - top - 16) + 'px'; // so hoch wie der Inhalt, nie über den Bildschirm
     sb.style.right = (inset + 8) + 'px';
     sb.style.width = SIDEBAR_W + 'px';
     tab.style.top = (top + 12) + 'px';
     tab.style.right = inset + 'px';
     sb.hidden = !(visible && sidebarOpen);
+    renderTab(tab);
     tab.hidden = !(visible && !sidebarOpen);
     // Hinweis-Karten (Warnung, Aktivierung …) nicht über die Seitenleiste legen
     const cards = document.getElementById('ti-cards');
@@ -314,6 +317,23 @@
         else { main.style.marginRight = ''; main.dataset.tiNoPush = '1'; }
       }
     }
+  }
+
+  /** Zugeklappte Leiste: Kürzel der zuständigen Person und farbiger Status-Punkt. */
+  function renderTab(tab) {
+    if (!tab) return;
+    const r = cur.record;
+    const who = tab.querySelector('.ti-tab-who');
+    const st = tab.querySelector('.ti-tab-status');
+    if (!who || !st) return;
+    const status = r ? statusOf(r) : '';
+    const label = STATUSES.find((x) => x.id === status);
+    const whoHtml = r && r.assignee
+      ? `<span class="ti-avatar ti-avatar-sm" style="background:${colorOf(r.assignee)}">${esc(initials(r.assignee))}</span>`
+      : '<span class="ti-avatar ti-avatar-sm ti-avatar-none">–</span>';
+    if (who.innerHTML !== whoHtml) who.innerHTML = whoHtml;
+    st.className = 'ti-tab-status' + (status ? ' ti-st-' + status : '');
+    tab.title = 'Team-Inbox aufklappen' + (r ? ` – ${r.assignee ? nameOf(r.assignee) : 'nicht zugewiesen'}${label ? ', ' + label.label : ''}` : '');
   }
 
   function applySidebarState() {

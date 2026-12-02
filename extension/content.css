@@ -24,7 +24,7 @@
 
 /* ------------------------------------------------ Seitenleiste */
 #ti-sidebar {
-  position: fixed; bottom: 16px; z-index: 990;
+  position: fixed; z-index: 990;
   display: flex; flex-direction: column;
   background: var(--ti-bg); color: var(--ti-text);
   border-radius: 16px; box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 2px 6px 2px rgba(60,64,67,.15);
@@ -103,13 +103,18 @@
 
 /* Aufklapp-Reiter am rechten Rand (wenn eingeklappt) */
 #ti-tab {
-  position: fixed; z-index: 990; display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 8px 4px; border: 0; border-radius: 12px 0 0 12px; cursor: pointer;
+  position: fixed; z-index: 990; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  width: 40px; padding: 10px 0; border: 0; border-radius: 20px 0 0 20px; cursor: pointer;
   background: var(--ti-bg); color: var(--ti-blue); font: 500 11px var(--ti-font);
   box-shadow: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
 }
-#ti-tab span { writing-mode: vertical-rl; transform: rotate(180deg); }
 #ti-tab:hover { background: var(--ti-surface); }
+#ti-tab .ti-tab-logo { display: inline-flex; }
+#ti-tab .ti-tab-who { display: inline-flex; }
+#ti-tab .ti-tab-status { width: 10px; height: 10px; border-radius: 50%; background: var(--ti-line); }
+#ti-tab .ti-tab-status.ti-st-neu { background: #0b57d0; }
+#ti-tab .ti-tab-status.ti-st-ausstehend { background: #f9ab00; }
+#ti-tab .ti-tab-status.ti-st-geschlossen { background: #1e8e3e; }
 
 /* ------------------------------------------------ Chip neben dem Betreff */
 #ti-chip {
@@ -211,7 +216,7 @@ button.ti-tag:hover { filter: brightness(0.95); }
 
 /* ------------------------------------------------ Kompakte Eigenschaften (Postfach, Zuständig, Status, Tags) */
 #ti-sidebar .ti-props { padding: 6px 12px 10px; border-bottom: 1px solid var(--ti-line); }
-#ti-sidebar .ti-prop { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 40px; }
+#ti-sidebar .ti-prop { display: grid; grid-template-columns: 70px minmax(0, 1fr); align-items: center; gap: 6px; min-height: 40px; }
 #ti-sidebar .ti-prop-top { align-items: start; }
 #ti-sidebar .ti-prop-top .ti-prop-label { padding-top: 10px; }
 #ti-sidebar .ti-prop-label { color: var(--ti-muted); font-size: 13px; padding-left: 4px; }
@@ -312,3 +317,9 @@ button.ti-tag:hover { filter: brightness(0.95); }
 }
 .ti-navcount[hidden] { display: none; }
 :root.ti-dark .ti-navcount { background: #5c3b00; color: #ffdea6; }
+
+/* Eigenschaften etwas kompakter, damit lange Namen ganz hineinpassen */
+#ti-sidebar .ti-prop { grid-template-columns: 64px minmax(0, 1fr); }
+#ti-sidebar .ti-prop-label { font-size: 12px; }
+#ti-sidebar .ti-dd, #ti-sidebar .ti-prop-val { font-size: 13px; }
+#ti-sidebar .ti-dd { gap: 6px; padding-left: 6px; }
