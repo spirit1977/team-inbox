@@ -378,3 +378,5 @@ button.ti-tag:hover { filter: brightness(0.95); }
 #ti-sidebar .ti-tag-options { max-height: 320px; }
 #ti-sidebar .ti-prop:has(.ti-tagmenu) { align-items: start; }
 #ti-sidebar .ti-prop:has(.ti-tagmenu) > .ti-prop-label { padding-top: 8px; }
+#ti-tab .ti-tab-nobody { background: #e8eaed !important; color: #5f6368 !important; display: inline-flex; align-items: center; justify-content: center; }
+#ti-tab .ti-tab-label { color: var(--ti-text) !important; font-weight: 500; white-space: nowrap; }

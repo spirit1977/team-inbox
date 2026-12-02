@@ -424,9 +424,16 @@
     const label = STATUSES.find((x) => x.id === status);
     const whoHtml = r && r.assignee
       ? `<span class="ti-avatar ti-avatar-sm" style="background:${colorOf(r.assignee)}">${esc(initials(r.assignee))}</span>`
-      : '<span class="ti-avatar ti-avatar-sm ti-avatar-none">–</span>';
+      : '<span class="ti-avatar ti-avatar-sm ti-tab-nobody"><svg viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z"/></svg></span>';
     if (who.innerHTML !== whoHtml) who.innerHTML = whoHtml;
     st.className = 'ti-tab-status' + (status ? ' ti-st-' + status : '');
+    // Senkrechte Beschriftung: wer + Status, z. B. „Mark · Neu“ oder „Niemand · Neu“
+    const lab = tab.querySelector('.ti-tab-label');
+    if (lab) {
+      const short = r && r.assignee ? (labelNames[String(r.assignee).toLowerCase()] || nameOf(r.assignee).split(' ')[0]) : 'Niemand';
+      const text = r ? short + (label ? ' · ' + label.label : '') : 'Team-Inbox';
+      if (lab.textContent !== text) lab.textContent = text;
+    }
     tab.title = 'Team-Inbox aufklappen' + (r ? ` – ${r.assignee ? nameOf(r.assignee) : 'nicht zugewiesen'}${label ? ', ' + label.label : ''}` : '');
   }
 
