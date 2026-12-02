@@ -119,6 +119,7 @@ async function syncFolders(force, quick) {
     return r;
   }).finally(() => {
     syncRunning = null;
+    if (quickAgain && !quickRunning) { quickAgain = false; quickSync(); }
     if (syncAgain) {
       syncAgain = false;
       syncFolders(true);
@@ -131,7 +132,8 @@ async function syncFolders(force, quick) {
 let quickRunning = null;
 let quickAgain = false;
 function quickSync() {
-  if (syncRunning) { syncAgain = true; return syncRunning; } // der volle Abgleich erledigt das mit
+  // Läuft gerade ein voller Abgleich, danach nur kurz den schnellen nachschieben (statt eines zweiten vollen)
+  if (syncRunning) { quickAgain = true; return syncRunning; }
   if (quickRunning) { quickAgain = true; return quickRunning; }
   quickRunning = callApi({ action: 'sync', quick: true }).then(async (r) => {
     if (r && r.ok) {

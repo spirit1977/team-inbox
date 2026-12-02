@@ -152,6 +152,8 @@ function route_(req) {
       if (SEND_NOTIFICATIONS && assignee && assignee !== me && assignee !== previous) {
         notify_(assignee, me, record, comment);
       }
+      // Selbst übernommen → sofort in den eigenen Posteingang und Ordner legen (ohne auf den Abgleich zu warten)
+      if (assignee === me && req.threadId) tryIt_(() => inboxNow_(me, req.threadId, record), e => console.warn('Sofort einsortieren: ' + e.message));
       return { record: record };
     }
 
@@ -917,6 +919,26 @@ function applyStatusChanges_(mine, lastSync) {
  * Ordner für „wer hat was offen“: pro Postfach und Person, z. B. „Team/Info/Mark von Fritschen“.
  * Mails ohne Team-Postfach (persönliche Mails, die jemand zugewiesen hat) landen unter „Team/Zugewiesen/<Person>“.
  */
+/** Eine mir zugewiesene Mail direkt in meinen Posteingang und meinen Personen-Ordner legen. */
+function inboxNow_(me, threadId, record) {
+  const t = GmailApp.getThreadById(String(threadId));
+  if (!t) return;
+  const props = PropertiesService.getUserProperties();
+  const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
+  if (!t.isInInbox()) {
+    t.moveToInbox();
+    if (inboxed.indexOf(t.getId()) < 0) inboxed.push(t.getId());
+    props.setProperty('ti_inboxed', JSON.stringify(inboxed));
+  }
+  const name = personLabelOf_(record, readInboxes_());
+  const parts = name.split('/');
+  for (let i = 1; i <= parts.length; i++) {
+    const n = parts.slice(0, i).join('/');
+    if (!GmailApp.getUserLabelByName(n)) GmailApp.createLabel(n);
+  }
+  GmailApp.getUserLabelByName(name).addToThread(t);
+}
+
 /** Anzahl Mails im Ordner „Team/<Postfach>“ (offene; geschlossene liegen unter „…/Geschlossen“). */
 function addInboxCounts_(mine, report) {
   report.personCounts = report.personCounts || {};
