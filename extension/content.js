@@ -84,7 +84,10 @@
       send({ type: 'api', payload: { action, ...data } }, (r, lastError) => {
         if (lastError) return reject(new Error('Die Erweiterung wurde aktualisiert. Bitte Gmail neu laden.'));
         if (r && r.ok) return resolve(r.data);
-        const err = new Error((r && (r.message || r.error)) || 'Keine Antwort');
+        let text = (r && (r.message || r.error)) || 'Keine Antwort';
+        // Neue Funktion, aber das Script hat die neue Version noch nicht geladen
+        if (/^Unbekannte Aktion/.test(text)) text = 'Das Script lädt gerade die neue Version – bitte in 2 Minuten noch einmal versuchen.';
+        const err = new Error(text);
         err.code = r && r.error;
         reject(err);
       });
