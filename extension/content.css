@@ -360,3 +360,7 @@ button.ti-tag:hover { filter: brightness(0.95); }
 .ti-compose-row { display: flex; align-items: center; gap: 8px; padding: 0 8px; white-space: nowrap; }
 .ti-compose-td { width: 1%; white-space: nowrap; }
 .ti-compose-row .ti-sendclose { height: 32px; line-height: 32px; }
+/* Knöpfe dürfen nie zusammengedrückt werden (sonst verschwindet „Senden & schließen“ in schmalen Fenstern) */
+.ti-compose-row > * { flex: none !important; }
+.ti-compose-td { min-width: max-content; }
+.ti-sendclose { min-width: max-content; }

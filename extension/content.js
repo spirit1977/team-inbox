@@ -349,14 +349,6 @@
     const h = visibleHeading();
     if (!h || h.getAttribute('data-legacy-thread-id') !== cur.threadId) return;
     hideTeamLabelChips(h);
-    // Nur noch zeigen, wenn es wichtig ist: Aktivierung nötig oder jemand antwortet gerade.
-    // Alles andere steht in der Leiste rechts.
-    const replyingNow = cur.record && presence.some((p) => p.state === 'replying');
-    if (configError !== 'AUTH' && !replyingNow) {
-      const old = document.getElementById('ti-chip');
-      if (old) old.remove();
-      return;
-    }
     let chip = document.getElementById('ti-chip');
     if (!chip || !h.parentElement.contains(chip)) {
       if (chip) chip.remove();
@@ -374,18 +366,12 @@
     else {
       const parts = [];
       const replying = presence.filter((p) => p.state === 'replying');
-      const viewing = presence.filter((p) => p.state !== 'replying');
       if (replying.length) parts.push(`<span class="ti-chip-warn">✏️ ${esc(nameOf(replying[0].email).split(' ')[0])} antwortet</span>`);
-      else if (viewing.length) parts.push(`<span class="ti-chip-muted">👀 ${esc(nameOf(viewing[0].email).split(' ')[0])}</span>`);
       parts.push(r.assignee
         ? `<span class="ti-avatar ti-avatar-xs" style="background:${colorOf(r.assignee)}">${esc(initials(r.assignee))}</span>${esc(nameOf(r.assignee))}`
         : '<span class="ti-chip-muted">Nicht zugewiesen</span>');
       const st = STATUSES.find((x) => x.id === statusOf(r));
       parts.push(`<span class="ti-chip-status ti-st-${st.id}">${st.label}</span>`);
-      const tagCount = (r.tags || []).length;
-      if (tagCount) parts.push(tagCount === 1 ? esc(r.tags[0]) : `${tagCount} Tags`);
-      const notes = (r.notes || []).filter((n) => n.type !== 'system').length;
-      if (notes) parts.push(`✎ ${notes}`);
       html = parts.join('<span class="ti-chip-sep">·</span>');
     }
     const sig = html + sidebarOpen;
@@ -401,7 +387,11 @@
   function hideTeamLabelChips(h) {
     const box = h.parentElement;
     if (!box) return;
-    const clean = (t) => String(t || '').replace(/[×✕]/g, '').trim();
+    const clean = (t) => String(t || '').replace(/[×✕✖⨯]/g, '').trim();
+    // Gmail kennzeichnet Label-Chips und ihre „×“ oft mit dem Label-Namen in name/title/aria-label
+    for (const el of box.querySelectorAll('[name^="Team/"], [title*="Team/"], [aria-label*="Team/"], [data-tooltip*="Team/"]')) {
+      if (el !== h && !el.contains(h) && !el.closest('#ti-chip')) el.style.display = 'none';
+    }
     for (const el of box.querySelectorAll('*')) {
       if (el.childElementCount || el.closest('#ti-chip')) continue;
       const text = clean(el.textContent);
@@ -411,7 +401,10 @@
       if (chip === h || chip.contains(h)) continue;
       chip.style.display = 'none';
       // Gmails „×“ (Label entfernen) steht direkt dahinter – ebenfalls ausblenden
-      for (let x = chip.nextElementSibling; x && !clean(x.textContent); x = x.nextElementSibling) x.style.display = 'none';
+      for (let x = chip.nextElementSibling; x && !clean(x.textContent) && x.id !== 'ti-chip'; x = x.nextElementSibling) x.style.display = 'none';
+      // „×“ kann auch eine Ebene höher daneben stehen
+      const par = chip.parentElement;
+      if (par && par !== box && !clean(par.textContent).replace(text, '').trim()) par.style.display = 'none';
     }
   }
 
