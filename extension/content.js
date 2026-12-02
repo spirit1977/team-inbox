@@ -44,7 +44,7 @@
       const el = document.getElementById(id);
       if (el) el.remove();
     }
-    if (typeof pushedMain !== 'undefined' && pushedMain) pushedMain.style.marginRight = '';
+    if (typeof pushedMain !== 'undefined' && pushedMain) pushedMain.style[pushedProp] = pushedOld;
   }
   function every(fn, ms) {
     timers.push(setInterval(() => { if (alive()) fn(); else shutdown(); }, ms));
@@ -248,6 +248,8 @@
   let pushedMain = null; // Gmail-Hauptbereich, den wir zur Seite gerückt haben
   let pushedW = 0;
   let pushedFor = null; // zu welchem Hauptbereich die Verschiebung gehört
+  let pushedProp = 'marginRight';
+  let pushedOld = '';
   store('local', 'get', 'sidebarOpen').then(({ sidebarOpen: v }) => {
     if (v === false) { sidebarOpen = false; applySidebarState(); }
   });
@@ -356,33 +358,59 @@
     if (cards) cards.style.right = (visible && sidebarOpen ? inset + 8 + SIDEBAR_W + 16 : 24) + 'px';
 
     // Platz schaffen: Gmail-Hauptbereich nach links rücken. Klappt das nicht sauber, liegt die Leiste darüber.
-    // Auch zugeklappt: schmale Leiste bekommt ihren eigenen Platz neben der Mail (liegt nicht darüber)
+    // Auch zugeklappt: die Leiste bekommt ihren eigenen Platz neben dem Mailtext (liegt nicht darüber).
+    // Reihenfolge von links nach rechts: Mailtext | Team-Inbox-Leiste | Scrollbalken der Mail
     const want = visible;
     const w = sidebarOpen ? SIDEBAR_W : TAB_W;
     if (pushedMain && (!want || pushedFor !== main || pushedW !== w)) {
-      pushedMain.style.marginRight = '';
+      pushedMain.style[pushedProp] = pushedOld;
       pushedMain = null;
     }
-    if (want && area && !pushedMain && main.dataset.tiNoPush !== '1') {
-      const limit = window.innerWidth - inset - 6 - w - 6;
-      // Den scrollenden Bereich (samt Scrollbalken) zur Seite rücken, sonst die umgebenden Gmail-Bereiche
-      let el = area;
-      for (let i = 0; i < 4 && el && el !== document.body && !pushedMain; i++, el = el.parentElement) {
-        const before = area.getBoundingClientRect();
-        const gap = Math.max(0, Math.round(before.right - limit));
-        if (!gap) { pushedMain = el; pushedFor = main; pushedW = w; break; }
-        const old = el.style.marginRight;
-        el.style.marginRight = (parseFloat(getComputedStyle(el).marginRight) || 0) + gap + 'px';
-        const after = area.getBoundingClientRect();
-        if (after.right <= limit + 4 && after.width > 300 && Math.abs(after.left - before.left) < 2) { pushedMain = el; pushedFor = main; pushedW = w; }
-        else el.style.marginRight = old;
+    let right = inset + 6;
+    if (want && area && main) {
+      const ar = area.getBoundingClientRect();
+      const bar = Math.max(0, Math.min(24, area.offsetWidth - area.clientWidth)); // Breite des Scrollbalkens
+      if (!(pushedMain && pushedProp === 'marginRight' && pushedMain !== main)) right = Math.max(inset + 6, Math.round(window.innerWidth - ar.right + bar + 6));
+      const limit = window.innerWidth - right - w - 8; // bis hierhin darf der Mailtext gehen
+      if (!pushedMain && main.dataset.tiNoPush !== '1') {
+        const tryPush = (el, prop, value) => {
+          const old = el.style[prop];
+          el.style[prop] = value;
+          const mr = main.getBoundingClientRect();
+          if (mr.right <= limit + 4 && mr.width > 300) { pushedMain = el; pushedProp = prop; pushedOld = old; pushedFor = main; pushedW = w; return true; }
+          el.style[prop] = old;
+          return false;
+        };
+        const gap = Math.round(main.getBoundingClientRect().right - limit);
+        if (gap <= 0) { pushedMain = main; pushedProp = 'paddingRight'; pushedOld = main.style.paddingRight; pushedFor = main; pushedW = w; }
+        else {
+          // 1. Innenabstand im scrollenden Bereich → Scrollbalken bleibt ganz rechts
+          const pad = (parseFloat(getComputedStyle(area).paddingRight) || 0) + gap;
+          const ok = tryPush(area, 'paddingRight', pad + 'px') ||
+            tryPush(main, 'marginRight', ((parseFloat(getComputedStyle(main).marginRight) || 0) + gap) + 'px');
+          if (!ok) {
+            // 2. Notlösung: ganzen Bereich samt Scrollbalken zur Seite rücken, Leiste ganz rechts
+            right = inset + 6;
+            const lim2 = window.innerWidth - right - w - 6;
+            let el = area;
+            for (let i = 0; i < 4 && el && el !== document.body && !pushedMain; i++, el = el.parentElement) {
+              const before = area.getBoundingClientRect();
+              const g2 = Math.round(before.right - lim2);
+              const old = el.style.marginRight;
+              el.style.marginRight = ((parseFloat(getComputedStyle(el).marginRight) || 0) + Math.max(0, g2)) + 'px';
+              const after = area.getBoundingClientRect();
+              if (after.right <= lim2 + 4 && after.width > 300 && Math.abs(after.left - before.left) < 2) {
+                pushedMain = el; pushedProp = 'marginRight'; pushedOld = old; pushedFor = main; pushedW = w;
+              } else el.style.marginRight = old;
+            }
+            if (!pushedMain) main.dataset.tiNoPush = '1';
+          }
+        }
       }
-      if (!pushedMain) main.dataset.tiNoPush = '1';
+      if (pushedMain && pushedProp === 'marginRight' && pushedMain !== main) right = inset + 6;
     }
-    // Passt es gar nicht daneben (sehr schmales Fenster), wenigstens den Scrollbalken der Mail frei lassen
-    const overlay = want && !pushedMain;
-    sb.style.right = (inset + 6 + (overlay ? 16 : 0)) + 'px';
-    tab.style.right = (inset + 6 + (overlay ? 16 : 0)) + 'px';
+    sb.style.right = right + 'px';
+    tab.style.right = right + 'px';
   }
 
   /** Zugeklappte Leiste: Kürzel der zuständigen Person und farbiger Status-Punkt. */
