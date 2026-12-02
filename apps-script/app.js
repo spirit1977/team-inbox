@@ -485,14 +485,23 @@ function sync_(me) {
   const filters = (Gmail.Users.Settings.Filters.list('me').filter) || [];
 
   const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
+  // Reine Übersichts-Ordner (Mir zugewiesen, Zugewiesen/<Person>) links anzeigen, an der Mail selbst aber
+  // nicht als zusätzlichen Chip – wer zuständig ist, zeigt schon der Team-Inbox-Chip am Betreff.
+  const chipVisibility = name => (name === LABEL_ASSIGNED || name === LABEL_BY_PERSON || name.indexOf(LABEL_BY_PERSON + '/') === 0) ? 'hide' : 'show';
   const ensureLabel = (name, oldId) => {
     let l = findLabel(name, null);
-    if (l) return l;
+    if (l) {
+      if (l.messageListVisibility && l.messageListVisibility !== chipVisibility(name)) {
+        l = tryIt_(() => Gmail.Users.Labels.patch({ name: l.name, messageListVisibility: chipVisibility(name) }, 'me', l.id)) || l;
+        labels = labels.filter(x => x.id !== l.id).concat([l]);
+      }
+      return l;
+    }
     const old = oldId && labels.find(x => x.id === oldId);
     if (old) { // Postfach wurde umbenannt → Label umbenennen statt neu anlegen
       l = Gmail.Users.Labels.patch({ name: name }, 'me', old.id);
     } else {
-      l = Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me');
+      l = Gmail.Users.Labels.create({ name: name, labelListVisibility: 'labelShow', messageListVisibility: chipVisibility(name) }, 'me');
     }
     labels = labels.filter(x => x.id !== l.id).concat([l]);
     return l;
