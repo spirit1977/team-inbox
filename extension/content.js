@@ -159,7 +159,7 @@
     cur = { threadId, record: null, loading: true, busy: false, error: '', pending: null, comment: '', tagOpen: false, tagQuery: '' };
     // Sofort anzeigen, was wir aus der Liste schon wissen (Zuständig, Status, Tags) – Notizen kommen gleich nach
     const known = listMap.get(threadId);
-    if (known) { cur.record = { ...known, notes: null }; cur.loading = false; }
+    if (known) { cur.record = { ...known, notes: known.notes || null }; cur.loading = false; }
     renderPanel();
     try {
       const data = await api('get', { threadId });

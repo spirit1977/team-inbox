@@ -404,9 +404,14 @@ function rowValues_(row) {
 
 function list_() {
   const counts = {};
-  readTable_(SHEETS.notes).rows.forEach(n => { if (n.type !== 'system') counts[n.key] = (counts[n.key] || 0) + 1; });
+  const byKey = {}; // Notizen und Verlauf gleich mitschicken → die Leiste kann alles sofort zeigen
+  readTable_(SHEETS.notes).rows.forEach(n => {
+    if (n.type !== 'system') counts[n.key] = (counts[n.key] || 0) + 1;
+    (byKey[n.key] = byKey[n.key] || []).push({ author: n.author, createdAt: iso_(n.createdAt), text: String(n.text), type: String(n.type || 'note') });
+  });
+  Object.keys(byKey).forEach(k => byKey[k].sort((a, b) => a.createdAt.localeCompare(b.createdAt)));
   return readTable_(SHEETS.assign).rows
-    .map(r => Object.assign(toRecord_(r, null), { noteCount: counts[r.key] || 0 }))
+    .map(r => Object.assign(toRecord_(r, byKey[r.key] || []), { noteCount: counts[r.key] || 0 }))
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, 500);
 }
