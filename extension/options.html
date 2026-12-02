@@ -82,6 +82,8 @@
     .convert .warnline { color: #8c4a00; }
     .lnames { display: grid; grid-template-columns: 1fr; gap: 8px; }
     .lname { display: grid; grid-template-columns: 1fr 200px; gap: 12px; align-items: center; }
+    .cl { display: grid; grid-template-columns: 62px 86px 1fr; gap: 4px 10px; font-size: 13px; margin-top: 10px; }
+    .cl .v { font-weight: 600; } .cl .d { color: #5f6368; }
     .kind.alias { color: #1967d2 !important; } .no-dot { color: #b06000; }
     @media (max-width: 560px) { .inbox .grid { grid-template-columns: 1fr; } }
   </style>
@@ -170,7 +172,12 @@
     </div>
     <div id="tplMsg" class="msg"></div>
   </section>
+  <section id="changelogSec">
+    <h2>Änderungen</h2>
+    <div id="changelog"></div>
+  </section>
 </main>
+<script src="changelog.js"></script>
 <script src="richtext.js"></script>
 <script src="options.js"></script>
 </body>

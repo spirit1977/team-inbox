@@ -110,7 +110,7 @@ refreshStatus();
 // ------------------------------------------------------------ Team-Paket (ZIP mit eingebauter URL)
 
 const PACKAGE_FILES = [
-  'manifest.json', 'background.js', 'richtext.js', 'content.js', 'content.css', 'popup.html', 'popup.js',
+  'manifest.json', 'background.js', 'richtext.js', 'changelog.js', 'content.js', 'content.css', 'popup.html', 'popup.js',
   'options.html', 'options.js', 'schema.json',
   'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'icons/icon128.png',
 ];
@@ -742,3 +742,18 @@ function ruleSummary(r) {
 
 // Versionsnummer oben neben dem Titel (hilft beim Vergleichen, ob alle die neueste Version haben)
 try { document.getElementById('version').textContent = 'Version ' + chrome.runtime.getManifest().version; } catch (e) { /* egal */ }
+
+// Änderungsprotokoll: die neuesten 5, auf Wunsch alle
+(function renderChangelog() {
+  const box = document.getElementById('changelog');
+  const all = self.TI_CHANGELOG || [];
+  if (!box || !all.length) return;
+  const draw = (n) => {
+    box.innerHTML = '<div class="cl">' + all.slice(0, n).map(([v, d, t]) =>
+      `<span class="v">${esc(v)}</span><span class="d">${esc(d)}</span><span>${esc(t)}</span>`).join('') + '</div>' +
+      (n < all.length ? '<div class="row"><button id="clMore">Alle Änderungen anzeigen</button></div>' : '');
+    const more = document.getElementById('clMore');
+    if (more) more.onclick = () => draw(all.length);
+  };
+  draw(5);
+})();
