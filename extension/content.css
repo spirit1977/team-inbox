@@ -119,7 +119,7 @@
 /* ------------------------------------------------ Chip neben dem Betreff */
 #ti-chip {
   display: inline-flex; align-items: center; gap: 4px; vertical-align: middle;
-  margin: 0 0 0 10px; padding: 0 8px; height: 22px; border-radius: 6px;
+  margin: 0 14px 0 10px; padding: 0 8px; height: 22px; border-radius: 6px;
   background: var(--ti-chip); color: var(--ti-text); cursor: pointer; user-select: none;
   font: 500 12px/22px var(--ti-font); white-space: nowrap;
 }

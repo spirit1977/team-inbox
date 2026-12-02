@@ -512,16 +512,6 @@
             </div>` : ''}
           </div>
         </div>
-        ${myTemplates.length ? `
-        <div class="ti-prop">
-          <span class="ti-prop-label">Vorlage</span>
-          <label class="ti-dd">
-            <select class="ti-template" aria-label="Vorlage einfügen">
-              <option value="">Vorlage einfügen …</option>
-              ${myTemplates.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join('')}
-            </select>${caret}
-          </label>
-        </div>` : ''}
       </div>
 
       ${cur.error ? `<div class="ti-sec ti-error">${esc(cur.error)}</div>` : ''}
