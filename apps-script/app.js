@@ -620,15 +620,17 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const newCache = {};
   const findThread = (key) => {
     key = String(key);
+    // Mails im Papierkorb oder Spam zählen nicht (Gmail zeigt sie im Ordner nicht an)
+    const usable = t => t && !tryIt_(() => t.isInTrash() || t.isInSpam());
     if (cache[key]) {
       const t = tryIt_(() => GmailApp.getThreadById(cache[key]));
-      if (t) { newCache[key] = cache[key]; return t; }
+      if (t) { newCache[key] = cache[key]; return usable(t) ? t : null; }
     }
     const t = key.indexOf('thread:') === 0
       ? tryIt_(() => GmailApp.getThreadById(key.slice(7)))
       : (GmailApp.search('rfc822msgid:' + key, 0, 1)[0] || null);
     if (t) newCache[key] = t.getId();
-    return t;
+    return usable(t) ? t : null;
   };
 
   const wanted = {};          // Labelname → { threadId: thread }
@@ -680,6 +682,10 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     for (let i = 0; i < toRemove.length; i += 100) gl.removeFromThreads(toRemove.slice(i, i + 100));
     for (let i = 0; i < toAdd.length; i += 100) gl.addToThreads(toAdd.slice(i, i + 100));
   });
+
+  // Zahlen für die Ordner links: genau so viele, wie wirklich im Ordner liegen
+  report.personCounts = {};
+  Object.keys(wanted).forEach(n => { if (isPersonLabel_(n, inboxes)) report.personCounts[n] = Object.keys(wanted[n]).length; });
 
   // Posteingang: mir zugewiesene Mails hineinlegen, abgegebene/geschlossene wieder herausnehmen
   const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');

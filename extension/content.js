@@ -11,6 +11,7 @@
   let team = [];
   let inboxes = [];
   let labelNames = {}; // Kurznamen der Personen in den Gmail-Ordnern
+  let folderCounts = null; // vom letzten Abgleich: wie viele Mails wirklich in den Personen-Ordnern liegen
   let allTags = [];
   let templates = [];
   let me = '';
@@ -921,7 +922,9 @@
       // nur Personen-Ordner: Team/<Postfach>/<Person> oder Team/Zugewiesen/<Person>
       if (parts.length !== 3 || parts[0] !== 'Team' || parts[2] === 'Geschlossen') continue;
       if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
-      const c = counts[parts[1] + '/' + parts[2]] || { open: 0, pending: 0 };
+      const c = Object.assign({ open: 0, pending: 0 }, counts[parts[1] + '/' + parts[2]]);
+      if (folderCounts) c.open = folderCounts[path] || 0; // Ordnerinhalt hat Vorrang
+      c.pending = Math.min(c.pending, c.open);
       let badge = a.querySelector('.ti-navcount');
       if (!badge) {
         badge = document.createElement('span');
@@ -1153,6 +1156,8 @@
 
   async function renderSendAsCard() {
     const { lastSyncResult, sendAsLater = {} } = await store('local', 'get', ['lastSyncResult', 'sendAsLater']);
+    const pc = lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.personCounts;
+    if (pc) { folderCounts = pc; decorateNav(); }
     const list = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.sendAs) || [];
     const item = list.find((x) => !x.ok && !(sendAsLater[x.address] > Date.now()));
     let card = document.getElementById('ti-sendas');
