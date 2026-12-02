@@ -487,7 +487,8 @@ function sync_(me) {
   const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
   // Reine Übersichts-Ordner (Mir zugewiesen, Zugewiesen/<Person>) links anzeigen, an der Mail selbst aber
   // nicht als zusätzlichen Chip – wer zuständig ist, zeigt schon der Team-Inbox-Chip am Betreff.
-  const chipVisibility = name => (name === LABEL_ASSIGNED || name === LABEL_BY_PERSON || name.indexOf(LABEL_BY_PERSON + '/') === 0) ? 'hide' : 'show';
+  const allInboxes = readInboxes_();
+  const chipVisibility = name => (name === LABEL_ASSIGNED || name === LABEL_BY_PERSON || isPersonLabel_(name, allInboxes)) ? 'hide' : 'show';
   const ensureLabel = (name, oldId) => {
     let l = findLabel(name, null);
     if (l) {
@@ -599,6 +600,7 @@ function sync_(me) {
  * aber nur, wenn das Script sie selbst dorthin gelegt hat.
  */
 function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
+  const inboxes = readInboxes_();
   const open = readTable_(SHEETS.assign).rows
     .filter(r => r.assignee && normStatus_(r.status) !== STATUS_CLOSED)
     .slice(0, 200);
@@ -626,7 +628,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     const t = findThread(r.key);
     if (!t) return; // Mail liegt nicht in meinem Postfach
     const id = t.getId();
-    const person = LABEL_BY_PERSON + '/' + displayName_(r.assignee).replace(/[\/\\]/g, '-');
+    const person = personLabelOf_(r, inboxes);
     (wanted[person] = wanted[person] || {})[id] = t;
     if (String(r.assignee).toLowerCase() === me) {
       wanted[LABEL_ASSIGNED][id] = t;
@@ -638,14 +640,20 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Alle von uns verwalteten Zuweisungs-Labels abgleichen
   const names = {};
   Object.keys(wanted).forEach(n => { names[n] = true; });
-  labels.forEach(l => { if (l.name.indexOf(LABEL_BY_PERSON + '/') === 0 || l.name === LABEL_ASSIGNED) names[l.name] = true; });
+  labels.forEach(l => { if (isPersonLabel_(l.name, inboxes) || l.name === LABEL_ASSIGNED) names[l.name] = true; });
   const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
-  if (anyWanted) { ensureLabel(LABEL_PARENT); ensureLabel(LABEL_BY_PERSON); }
+  if (anyWanted) ensureLabel(LABEL_PARENT);
+  // Übergeordnete Ordner anlegen (z. B. „Team/Info“ für „Team/Info/Mark …“)
+  Object.keys(wanted).forEach(n => {
+    if (!Object.keys(wanted[n]).length) return;
+    const parts = n.split('/');
+    for (let i = 2; i < parts.length; i++) ensureLabel(parts.slice(0, i).join('/'));
+  });
 
   Object.keys(names).forEach(name => {
     const want = wanted[name] || {};
     const wantIds = Object.keys(want);
-    const isPerson = name.indexOf(LABEL_BY_PERSON + '/') === 0;
+    const isPerson = isPersonLabel_(name, inboxes);
     if (!wantIds.length && isPerson) { // niemand mehr offen → Ordner entfernen
       const l = labels.find(x => x.name === name);
       if (l) tryIt_(() => Gmail.Users.Labels.remove('me', l.id));
@@ -690,6 +698,11 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     if (t && t.isInInbox()) t.moveToArchive();
   });
   props.setProperty('ti_inboxed', JSON.stringify(stillInboxed));
+
+  // Alter Sammelordner „Team/Zugewiesen“ ohne Unterordner → weg damit (die Personen stehen jetzt unter dem Postfach)
+  const stillByPerson = Object.keys(wanted).some(n => n.indexOf(LABEL_BY_PERSON + '/') === 0 && Object.keys(wanted[n]).length);
+  const byPerson = labels.find(l => l.name === LABEL_BY_PERSON);
+  if (!stillByPerson && byPerson) tryIt_(() => Gmail.Users.Labels.remove('me', byPerson.id));
 
   report.assigned = Object.keys(wanted[LABEL_ASSIGNED]).length;
 }
@@ -861,6 +874,22 @@ function applyStatusChanges_(mine, lastSync) {
     n++;
   });
   return n;
+}
+
+/**
+ * Ordner für „wer hat was offen“: pro Postfach und Person, z. B. „Team/Info/Mark von Fritschen“.
+ * Mails ohne Team-Postfach (persönliche Mails, die jemand zugewiesen hat) landen unter „Team/Zugewiesen/<Person>“.
+ */
+function personLabelOf_(record, inboxes) {
+  const who = displayName_(record.assignee).replace(/[\/\\]/g, '-');
+  const ib = inboxes.find(i => i.address === String(record.inbox || ''));
+  return ib ? LABEL_PARENT + '/' + ib.name + '/' + who : LABEL_BY_PERSON + '/' + who;
+}
+
+function isPersonLabel_(name, inboxes) {
+  if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true;
+  const parts = name.split('/');
+  return parts.length === 3 && parts[0] === LABEL_PARENT && parts[2] !== 'Geschlossen' && inboxes.some(ib => ib.name === parts[1]);
 }
 
 /** Unterordner „Geschlossen“ eines Team-Postfachs (wird bei Bedarf angelegt). */
