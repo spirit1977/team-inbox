@@ -1075,7 +1075,7 @@ function sendWelcome_(to, ib, me, webAppUrl) {
     lines.push('SO GEHT\'S LOS (einmalig, 1 Minute):', '');
     lines.push('1. Öffne Gmail in Chrome.' + (ext
       ? ' Falls dort unten rechts noch nichts von „Team-Inbox“ steht, installiere zuerst die Erweiterung: ' + ext
-      : ''));
+      : ' Wichtig: Dafür muss die Chrome-Erweiterung „Team-Inbox für Gmail“ installiert sein. Falls du sie noch nicht hast, bekommst du sie von ' + displayName_(me) + '.'));
     lines.push('2. Unten rechts erscheint „Team-Inbox aktivieren“. Klicke darauf und dann bei Google auf „Zulassen“.');
     lines.push('3. Fertig! Das Fenster schließt sich von selbst.', '');
   }
