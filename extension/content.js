@@ -833,45 +833,39 @@
    * offen hat (Neu + Ausstehend) – wie die Team-Ansicht bei Hiver.
    */
   function decorateNav() {
-    const prefix = 'Team/Zugewiesen';
-    const links = document.querySelectorAll('a[href*="#label/Team%2FZugewiesen"], a[href*="#label/Team/Zugewiesen"]');
+    const links = document.querySelectorAll('a[href*="#label/Team%2F"], a[href*="#label/Team/"]');
     if (!links.length) return;
-    // offene Zuweisungen je Person zählen (jede Mail nur einmal)
+    // offene Zuweisungen (Neu + Ausstehend) je Postfach und Person zählen – jede Mail nur einmal
     const seen = new Set();
-    const perPerson = {};
-    let total = 0;
+    const counts = {}; // „Postfachname/Person“ bzw. „Zugewiesen/Person“ → { open, pending }
     for (const r of listMap.values()) {
       if (seen.has(r.key)) continue;
       seen.add(r.key);
       if (!r.assignee || statusOf(r) === 'geschlossen') continue;
-      const label = nameOf(r.assignee).replace(/[\/\\]/g, '-');
-      perPerson[label] = perPerson[label] || { open: 0, pending: 0 };
-      perPerson[label].open++;
-      if (statusOf(r) === 'ausstehend') perPerson[label].pending++;
-      total++;
+      const ib = inboxOf(r.inbox);
+      const k = (ib ? ib.name : 'Zugewiesen') + '/' + nameOf(r.assignee).replace(/[\/\\]/g, '-');
+      counts[k] = counts[k] || { open: 0, pending: 0 };
+      counts[k].open++;
+      if (statusOf(r) === 'ausstehend') counts[k].pending++;
     }
     for (const a of links) {
       let path = '';
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
-      let n, title;
-      if (path === prefix) {
-        n = total;
-        title = `${total} offene Mail(s) im Team`;
-      } else if (path.indexOf(prefix + '/') === 0) {
-        const c = perPerson[path.slice(prefix.length + 1)] || { open: 0, pending: 0 };
-        n = c.open;
-        title = `${c.open} offen` + (c.pending ? `, davon ${c.pending} ausstehend` : '');
-      } else continue;
+      const parts = path.split('/');
+      // nur Personen-Ordner: Team/<Postfach>/<Person> oder Team/Zugewiesen/<Person>
+      if (parts.length !== 3 || parts[0] !== 'Team' || parts[2] === 'Geschlossen') continue;
+      if (parts[1] !== 'Zugewiesen' && !inboxes.some((i) => i.name === parts[1])) continue;
+      const c = counts[parts[1] + '/' + parts[2]] || { open: 0, pending: 0 };
       let badge = a.querySelector('.ti-navcount');
       if (!badge) {
         badge = document.createElement('span');
         badge.className = 'ti-navcount';
         a.appendChild(badge);
       }
-      const text = n ? String(n) : '';
+      const text = c.open ? String(c.open) : '';
       if (badge.textContent !== text) badge.textContent = text;
-      badge.title = title;
-      badge.hidden = !n;
+      badge.title = `${c.open} offen` + (c.pending ? `, davon ${c.pending} ausstehend` : '');
+      badge.hidden = !c.open;
     }
   }
 
