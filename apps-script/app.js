@@ -55,7 +55,7 @@ function normStatus_(s) {
 const PRESENCE_TTL_MS = 45 * 1000;           // so lange gilt „sieht gerade / antwortet gerade“
 
 const SHEETS = {
-  assign:  { name: 'Zuweisungen', headers: ['key', 'subject', 'from', 'assignee', 'status', 'threadIds', 'createdAt', 'updatedAt', 'updatedBy', 'inbox', 'tags', 'statusAt'] },
+  assign:  { name: 'Zuweisungen', headers: ['key', 'subject', 'from', 'assignee', 'status', 'threadIds', 'createdAt', 'updatedAt', 'updatedBy', 'inbox', 'tags', 'statusAt', 'deletedAt'] },
   notes:   { name: 'Notizen',     headers: ['key', 'author', 'createdAt', 'text', 'type'] },
   team:    { name: 'Team',        headers: ['email', 'name', 'lastSeen'] },
   inboxes: { name: 'Postfaecher', headers: ['address', 'name', 'members', 'skipInbox', 'updatedAt', 'color'] },
@@ -189,7 +189,7 @@ function route_(req) {
         previous = String(row.assignee || '').toLowerCase();
         row.assignee = assignee;
         if (!row.status) row.status = STATUS_NEW;
-        if (normStatus_(row.status) === STATUS_CLOSED) { row.status = STATUS_NEW; row.statusAt = new Date(); }
+        if (normStatus_(row.status) === STATUS_CLOSED) { row.status = STATUS_NEW; row.statusAt = new Date(); row.deletedAt = ''; }
       }, () => {
         if (previous === assignee && !comment) return;
         let text;
@@ -214,6 +214,7 @@ function route_(req) {
       const record = update_(req, me, row => {
         before = normStatus_(row.status);
         row.status = status;
+        if (status !== STATUS_CLOSED) row.deletedAt = '';
         if (status !== before || !row.statusAt) row.statusAt = new Date();
       }, () => {
         if (before === status) return;
@@ -494,7 +495,7 @@ function update_(req, me, mutate, extra) {
 }
 
 function rowValues_(row) {
-  return SHEETS.assign.headers.map(h => (h === 'createdAt' || h === 'updatedAt' || h === 'statusAt') ? (row[h] || '') : safe_(row[h]));
+  return SHEETS.assign.headers.map(h => (h === 'createdAt' || h === 'updatedAt' || h === 'statusAt' || h === 'deletedAt') ? (row[h] || '') : safe_(row[h]));
 }
 
 function list_() {
@@ -657,6 +658,7 @@ function sync_(me, quick) {
   if (quick) {
     const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
     report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
+    report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
     syncAssignments_(me, props, labels, ensureLabel, report, since);
     addInboxCounts_(mine, report);
@@ -742,6 +744,7 @@ function sync_(me, quick) {
   report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
   report.rules = tryIt_(() => applyRules_(mine, lastSync), e => console.warn('Regeln: ' + e.message)) || [];
   report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
+  report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
   // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
   if (!props.getProperty('ti_closedBackfill')) {
@@ -1113,6 +1116,7 @@ function reopenOnCustomerReply_(me, mine, lastSync) {
       const was = normStatus_(live.status);
       live.status = STATUS_NEW;
       live.statusAt = new Date();
+      live.deletedAt = '';
       live.updatedAt = new Date();
       live.updatedBy = SYSTEM_AUTHOR;
       table.sh.getRange(live._row, 1, 1, SHEETS.assign.headers.length).setValues([rowValues_(live)]);
@@ -1145,11 +1149,14 @@ function applyStatusChanges_(mine, lastSync) {
     const ib = mine.find(i => i.address === String(r.inbox || ''));
     const teamLabel = ib ? GmailApp.getUserLabelByName(inboxLabelName_(ib)) : null;
     const status = normStatus_(r.status);
-    if (status === STATUS_CLOSED) {
+    if (status === STATUS_CLOSED && r.deletedAt instanceof Date) {
+      if (!t.isInTrash()) t.moveToTrash();                     // im Team gelöscht → bei allen in den Papierkorb
+    } else if (status === STATUS_CLOSED) {
       if (t.isInInbox()) t.moveToArchive();
       if (teamLabel) teamLabel.removeFromThread(t);
       if (ib) closedLabel_(ib, true).addToThread(t);           // → Team/<Postfach>/Geschlossen
     } else {
+      if (t.isInTrash()) t.moveToArchive();                    // war im Team gelöscht → zurückholen
       // Wieder geöffnet: in den Hauptordner nur, wenn niemand zuständig ist (sonst steht sie im Ordner der Person)
       if (teamLabel && !String(r.assignee || '').trim()) teamLabel.addToThread(t);
       const closed = ib ? closedLabel_(ib, false) : null;
@@ -1197,6 +1204,46 @@ function applyAssignmentNow_(me, threadId, record) {
     if (inboxed.indexOf(t.getId()) < 0) inboxed.push(t.getId());
     props.setProperty('ti_inboxed', JSON.stringify(inboxed));
   }
+}
+
+/**
+ * Löschen = für alle gelöscht: Hat jemand eine Team-Mail in seinen Papierkorb gelegt, wird sie für das Team
+ * geschlossen und landet beim Abgleich auch bei allen anderen im Papierkorb (dort 30 Tage wiederherstellbar).
+ */
+function detectDeletes_(me, mine) {
+  if (!mine.length) return 0;
+  const props = PropertiesService.getUserProperties();
+  const firstRun = !props.getProperty('ti_trashSeen'); // beim ersten Mal nur merken, nichts nachträglich löschen
+  const seen = JSON.parse(props.getProperty('ti_trashSeen') || '{}');
+  const all = Gmail.Users.Labels.list('me').labels || [];
+  const watch = all.filter(l => mine.some(ib => isInboxLabelOf_(l.name, ib)));
+  const found = {};
+  watch.forEach(l => {
+    const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [l.id], q: 'in:trash newer_than:30d', includeSpamTrash: true, maxResults: 50 }));
+    ((res && res.threads) || []).forEach(x => { found[x.id] = l.name; });
+  });
+  let n = 0;
+  const now = Date.now();
+  Object.keys(found).forEach(id => {
+    if (seen[id]) return;
+    seen[id] = now;
+    if (firstRun) return;
+    const ib = mine.find(i => isInboxLabelOf_(found[id], i));
+    const info = tryIt_(() => resolve_(id));
+    if (!ib || !info) return;
+    const rec = readTable_(SHEETS.assign).rows.find(r => r.key === info.key);
+    if (rec && rec.deletedAt instanceof Date && normStatus_(rec.status) === STATUS_CLOSED) return; // schon im Team gelöscht
+    update_({ key: info.key, subject: info.subject, from: info.from, inbox: ib.address, threadId: id }, me, row => {
+      row.status = STATUS_CLOSED;
+      row.statusAt = new Date();
+      row.deletedAt = new Date();
+    }, () => appendNote_(info.key, me, 'hat die Mail gelöscht', 'system'));
+    n++;
+  });
+  // Merkliste klein halten (30 Tage)
+  Object.keys(seen).forEach(id => { if (now - seen[id] > 31 * 24 * 3600 * 1000) delete seen[id]; });
+  props.setProperty('ti_trashSeen', JSON.stringify(seen));
+  return n;
 }
 
 /** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */
