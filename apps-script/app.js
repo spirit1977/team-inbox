@@ -1230,7 +1230,8 @@ function sendWelcome_(to, ib, me, webAppUrl) {
     lines.push('3. Fertig! Das Fenster schließt sich von selbst.', '');
   }
 
-  lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen Mails an ' + ib.address + '.');
+  lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen offenen Mails an ' + ib.address + ', die noch niemand übernommen hat.');
+  lines.push('Darunter hat jede Person einen eigenen Ordner mit den Mails, die ihr zugewiesen sind, und „Geschlossen“ für erledigte Mails.');
   lines.push('Mails, die dir zugewiesen werden, landen außerdem in deinem Posteingang.', '');
   lines.push('Damit deine Antworten an Kunden von ' + ib.address + ' kommen, zeigt dir die Team-Inbox in Gmail einen kurzen Hinweis zum Einrichten – einfach den Schritten dort folgen.', '');
 
