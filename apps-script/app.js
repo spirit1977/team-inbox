@@ -555,6 +555,7 @@ function sync_(me, quick) {
   // Schneller Abgleich (z. B. direkt nach einer Zuweisung): nur Status und Zuweisungs-Ordner
   if (quick) {
     const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
+    report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
     syncAssignments_(me, props, labels, ensureLabel, report, since);
     addInboxCounts_(mine, report);
@@ -615,6 +616,7 @@ function sync_(me, quick) {
   const syncStarted = Date.now();
   report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
   report.rules = tryIt_(() => applyRules_(mine, lastSync), e => console.warn('Regeln: ' + e.message)) || [];
+  report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
   // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
   if (!props.getProperty('ti_closedBackfill')) {
@@ -1180,6 +1182,27 @@ function sendWelcome_(to, ib, me, webAppUrl) {
     name: displayName_(me) + ' (Team-Inbox)',
     body: lines.join('\n'),
   });
+}
+
+/**
+ * Mails an ein Team-Postfach dürfen nie im Spam landen: Die Google-Gruppe hat sie schon geprüft und an alle verteilt –
+ * nur Gmail stuft sie bei einzelnen Personen manchmal als Spam ein. Solche Mails holen wir zurück und sortieren sie ein.
+ */
+function rescueFromSpam_(mine) {
+  let n = 0;
+  mine.forEach(ib => {
+    const res = Gmail.Users.Threads.list('me', { q: 'in:spam (' + inboxQuery_(ib.address) + ') newer_than:30d', maxResults: 50 });
+    const threads = (res && res.threads) || [];
+    if (!threads.length) return;
+    const label = GmailApp.getUserLabelByName(LABEL_PARENT + '/' + ib.name);
+    const labelId = label && (Gmail.Users.Labels.list('me').labels || []).find(l => l.name === label.getName());
+    threads.forEach(t => {
+      const add = labelId ? [labelId.id] : [];
+      if (!ib.skipInbox) add.push('INBOX');
+      tryIt_(() => { Gmail.Users.Threads.modify({ removeLabelIds: ['SPAM'], addLabelIds: add }, 'me', t.id); n++; });
+    });
+  });
+  return n;
 }
 
 function inboxQuery_(address) {
