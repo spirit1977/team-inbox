@@ -27,4 +27,9 @@ self.TI_CHANGELOG = [
   ['2.5.13', '02.12.2026', 'Leiste: kleinere Schrift, weniger Abstand'],
   ['2.5.0', '01.12.2026', 'Vorlagen mit Links, Aufzählungen und Betreff; Optionen auf- und zuklappbar'],
   ['2.4', '29.11.2026', 'Seitenleiste wie bei Hiver, Regeln und Vorlagen in den Optionen, „Senden & schließen“'],
+  ['2.3', '29.11.2026', 'Seitenleiste rechts (auf- und zuklappbar), Status Neu / Ausstehend / Geschlossen'],
+  ['2.2', '29.11.2026', 'Einfacher einrichten: Team-Paket, Aktivieren per Klick, Script-Updates automatisch über GitHub'],
+  ['2.1', '29.11.2026', 'Tags: vorhandene auswählen, neue anlegen'],
+  ['2.0', '29.11.2026', 'Team-Postfächer (info@, fulfillment@ …) als Ordner in Gmail, Zugriff pro Person, Willkommens-Mail'],
+  ['1.0', '29.11.2026', 'Erste Version: Mails zuweisen, interne Notizen, Verlauf'],
 ];
