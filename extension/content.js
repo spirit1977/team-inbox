@@ -660,31 +660,120 @@
   // ------------------------------------------------------------ Vorlagen im Fenster „Schreiben“ (neue Mail)
 
   /** Fügt in jedes Gmail-Schreibfenster neben „Senden“ einen Knopf „Vorlage“ ein. */
-  function decorateComposers() {
-    if (!templates.length) return;
-    for (const subj of document.querySelectorAll('input[name="subjectbox"]')) {
-      const root = subj.closest('div[role="dialog"]') || subj.closest('.M9') || subj.closest('form')?.parentElement;
-      if (!root || root.querySelector('.ti-compose-tpl')) continue;
-      const btn = document.createElement('div');
-      btn.className = 'ti-compose-tpl';
-      btn.setAttribute('role', 'button');
-      btn.tabIndex = 0;
-      btn.title = 'Team-Inbox: Vorlage einfügen';
-      btn.textContent = 'Vorlage';
-      btn.onclick = (e) => { e.stopPropagation(); openComposeMenu(btn, root); };
-      const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
-      if (toolbar && toolbar.tagName === 'TR') {
-        const td = document.createElement('td');
-        td.className = 'ti-compose-td';
-        td.appendChild(btn);
-        const sendCell = toolbar.querySelector('td');
-        if (sendCell && sendCell.nextSibling) toolbar.insertBefore(td, sendCell.nextSibling); else toolbar.appendChild(td);
-      } else if (toolbar) {
-        toolbar.appendChild(btn);
-      } else {
-        subj.parentElement.appendChild(btn); // Rückfallebene: neben dem Betreff
-      }
+  /** Alle offenen Gmail-Schreibfenster (neue Mail, Antwort direkt in der Unterhaltung, Antwort als eigenes Fenster). */
+  function composeRoots() {
+    const roots = new Set();
+    for (const ed of document.querySelectorAll('[contenteditable="true"][g_editable="true"]')) {
+      let el = ed;
+      while (el && el !== document.body && !el.querySelector('tr.btC, .btC')) el = el.parentElement;
+      if (el && el !== document.body) roots.add(el);
     }
+    for (const subj of document.querySelectorAll('input[name="subjectbox"]')) {
+      const r = subj.closest('div[role="dialog"]') || subj.closest('.M9');
+      if (r) roots.add(r);
+    }
+    return [...roots];
+  }
+
+  function addToToolbar(root, el) {
+    const toolbar = root.querySelector('tr.btC') || root.querySelector('.btC');
+    if (toolbar && toolbar.tagName === 'TR') {
+      const td = document.createElement('td');
+      td.className = 'ti-compose-td';
+      td.appendChild(el);
+      // direkt hinter Gmails „Senden“, vor unseren anderen Knöpfen
+      const sendCell = toolbar.querySelector('td');
+      const after = sendCell ? sendCell.nextSibling : null;
+      if (after) toolbar.insertBefore(td, after); else toolbar.appendChild(td);
+    } else if (toolbar) {
+      toolbar.appendChild(el);
+    } else {
+      const subj = root.querySelector('input[name="subjectbox"]');
+      (subj ? subj.parentElement : root).appendChild(el); // Rückfallebene
+    }
+  }
+
+  /** Fügt in Gmail-Schreibfenster „Vorlage“ und – bei Antworten auf die offene Mail – „Senden & schließen“ ein. */
+  function decorateComposers() {
+    for (const root of composeRoots()) {
+      // Vorlagen
+      if (templates.length && !root.querySelector('.ti-compose-tpl')) {
+        const btn = document.createElement('div');
+        btn.className = 'ti-compose-tpl';
+        btn.setAttribute('role', 'button');
+        btn.tabIndex = 0;
+        btn.title = 'Team-Inbox: Vorlage einfügen';
+        btn.textContent = 'Vorlage';
+        btn.onclick = (e) => { e.stopPropagation(); openComposeMenu(btn, root); };
+        addToToolbar(root, btn);
+      }
+      // Senden & schließen – nur bei Antworten in der gerade geöffneten Team-Mail
+      const main = mainArea();
+      const isReplyHere = !!(cur.record && cur.threadId && main && main.contains(root));
+      const existing = root.querySelector('.ti-sendclose');
+      if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
+      if (!isReplyHere && existing) existing.closest('.ti-compose-td') ? existing.closest('.ti-compose-td').remove() : existing.remove();
+    }
+  }
+
+  // ------------------------------------------------------------ Senden & schließen
+
+  function sendCloseButton(root) {
+    const wrap = document.createElement('div');
+    wrap.className = 'ti-sendclose';
+    wrap.innerHTML = `<div class="ti-sc-main" role="button" tabindex="0" title="Antwort senden und Mail auf „Geschlossen“ setzen">Senden &amp; schließen</div>` +
+      `<div class="ti-sc-more" role="button" tabindex="0" title="Weitere Optionen">▾</div>`;
+    wrap.querySelector('.ti-sc-main').onclick = (e) => { e.stopPropagation(); sendAndClose(root, false); };
+    wrap.querySelector('.ti-sc-more').onclick = (e) => {
+      e.stopPropagation();
+      openMiniMenu(wrap, [
+        ['Senden & schließen', () => sendAndClose(root, false)],
+        ['Senden, schließen & Zuweisung aufheben', () => sendAndClose(root, true)],
+      ]);
+    };
+    return wrap;
+  }
+
+  function gmailSendButton(root) {
+    const own = (b) => b.closest('.ti-sendclose, .ti-compose-tpl');
+    const byClass = [...root.querySelectorAll('.T-I.aoO')].find((b) => !own(b));
+    if (byClass) return byClass;
+    return [...root.querySelectorAll('[role="button"]')].find((b) => !own(b) &&
+      /^(senden|send)\b/i.test((b.getAttribute('aria-label') || b.getAttribute('data-tooltip') || b.textContent || '').trim()));
+  }
+
+  async function sendAndClose(root, unassign) {
+    const threadId = cur.threadId;
+    const send = gmailSendButton(root);
+    if (!send || !cur.record) return;
+    const wrap = root.querySelector('.ti-sendclose');
+    if (wrap) wrap.classList.add('ti-busy');
+    send.click();
+    // Warten, bis Gmail die Antwort wirklich verschickt hat (Schreibfenster verschwindet)
+    let sent = false;
+    for (let i = 0; i < 60; i++) {
+      await new Promise((res) => setTimeout(res, 250));
+      if (!root.isConnected || root.offsetParent === null) { sent = true; break; }
+    }
+    if (!sent) { if (wrap) wrap.classList.remove('ti-busy'); return; } // z. B. Empfänger fehlt → nichts ändern
+    if (cur.threadId !== threadId || !cur.record) return;
+    if (unassign && cur.record.assignee) await mutate('assign', { assignee: '' });
+    await mutate('status', { status: 'geschlossen' });
+  }
+
+  function openMiniMenu(anchor, items) {
+    closeComposeMenu();
+    const menu = document.createElement('div');
+    menu.id = 'ti-compose-menu';
+    menu.innerHTML = items.map(([label], i) => `<button class="ti-cm-item" data-i="${i}"><span>${esc(label)}</span></button>`).join('');
+    document.body.appendChild(menu);
+    const r = anchor.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8)) + 'px';
+    menu.style.top = (r.top - menu.offsetHeight - 6 > 8 ? r.top - menu.offsetHeight - 6 : r.bottom + 6) + 'px';
+    menu.querySelectorAll('.ti-cm-item').forEach((b) => { b.onclick = () => { closeComposeMenu(); items[Number(b.dataset.i)][1](); }; });
+    setTimeout(() => document.addEventListener('mousedown', function off(e) {
+      if (!e.target.closest('#ti-compose-menu')) { closeComposeMenu(); document.removeEventListener('mousedown', off, true); }
+    }, true), 0);
   }
 
   function closeComposeMenu() {

@@ -34,6 +34,8 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
   - **Team/Info/Geschlossen** usw.: die geschlossenen Mails des jeweiligen Postfachs
   - **Team/Mir zugewiesen**: deine offenen Mails. Sie liegen außerdem in deinem Posteingang.
   - **Team/Zugewiesen/<Name>**: wer gerade was offen hat
+- **Senden & schließen:** Im Antwortfenster steht neben „Senden“ der Knopf **„Senden & schließen“**. Er schickt die Antwort und
+  setzt die Mail danach auf „Geschlossen“. Über den kleinen Pfeil ▾ gibt es zusätzlich **„Senden, schließen & Zuweisung aufheben“**.
 - **Kunde antwortet auf eine ausstehende oder geschlossene Mail:** Der Status springt automatisch auf **Neu**, und die Mail
   landet als ungelesen wieder im Team-Ordner und bei der zuständigen Person im Posteingang. Im Verlauf steht dann
   „Kunde hat geantwortet“. Antworten aus dem Team lösen das nicht aus.

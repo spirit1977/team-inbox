@@ -297,3 +297,10 @@ button.ti-tag:hover { filter: brightness(0.95); }
 .ti-card-title.ti-card-toggle { cursor: pointer; }
 .ti-card-x { float: right; color: var(--ti-muted); font-size: 14px; }
 .ti-card-row .ti-card-toggle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ------------------------------------------------ „Senden & schließen“ im Antwortfenster */
+.ti-sendclose { display: inline-flex; align-items: stretch; height: 34px; border-radius: 18px; overflow: hidden; background: #0b57d0; color: #fff; font: 500 14px/34px "Google Sans", Roboto, Arial, sans-serif; white-space: nowrap; user-select: none; }
+.ti-sendclose .ti-sc-main { padding: 0 14px 0 16px; cursor: pointer; }
+.ti-sendclose .ti-sc-more { padding: 0 10px; cursor: pointer; border-left: 1px solid rgba(255,255,255,.35); }
+.ti-sendclose .ti-sc-main:hover, .ti-sendclose .ti-sc-more:hover { background: rgba(255,255,255,.12); }
+.ti-sendclose.ti-busy { opacity: .6; pointer-events: none; }
