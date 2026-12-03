@@ -668,6 +668,8 @@ function sync_(me, quick) {
   if (quick) {
     const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
     report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
+    report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, since), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
+    report.rules = tryIt_(() => applyRules_(mine, since), e => console.warn('Regeln: ' + e.message)) || [];
     report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
     report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;

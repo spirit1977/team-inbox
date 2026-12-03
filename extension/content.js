@@ -1620,6 +1620,18 @@
     pinging = false;
   };
   every(ping, PING_MS);
+  // Neue Mail in einem Team-Ordner (Gmails Zahl links ändert sich) → sofort kurz abgleichen,
+  // z. B. damit eine Kunden-Antwort eine geschlossene Mail gleich wieder öffnet
+  let navSig = null;
+  every(() => {
+    if (isForeign() || document.visibilityState !== 'visible') return;
+    const sig = [...document.querySelectorAll('a[href*="#label/"]')]
+      .filter((a) => { try { return decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')).indexOf(root + '/') === 0; } catch (e) { return false; } })
+      .map((a) => { const row = a.closest('.TO') || a.parentElement; return (row ? row.textContent : a.textContent).replace(/\s+/g, ' '); })
+      .join('|') + '#' + document.title;
+    if (navSig !== null && sig !== navSig) requestSync(true, true);
+    navSig = sig;
+  }, 3000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { ping(); refreshList(false); } });
   // Knöpfe im Schreibfenster regelmäßig prüfen – z. B. wenn die Mail-Daten erst nach dem Öffnen der Antwort ankommen
   every(() => { if (isForeign()) tick(); else decorateComposers(); }, 1500);
