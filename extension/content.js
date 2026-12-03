@@ -1214,8 +1214,22 @@
     }
     return ids;
   }
+  /** Ist gerade ein Team-Ordner geöffnet (z. B. „Team emoose/beeassist“)? */
+  function inTeamFolder() {
+    const m = location.hash.match(/#label\/([^/?]+)/);
+    if (!m) return false;
+    let name = '';
+    try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return false; }
+    return inboxes.some((i) => name === root + '/' + i.name || name.indexOf(root + '/' + i.name + '/') === 0);
+  }
+
   function renderBulkBar() {
-    const ids = visibleHeading() ? [] : selectedThreadIds();
+    let ids = visibleHeading() ? [] : selectedThreadIds();
+    // Nur für Team-Mails: im Team-Ordner, oder wenn alle angehakten Mails bekannte Team-Mails sind
+    if (ids.length && !inTeamFolder()) {
+      const recs = ids.map((id) => listMap.get(id));
+      if (!recs.every((r) => r && inboxOf(r.inbox))) ids = [];
+    }
     let bar = document.getElementById('ti-bulk');
     if (!ids.length && !bulkBusy) { if (bar) bar.remove(); return; }
     if (!bar) {
