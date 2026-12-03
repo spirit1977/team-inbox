@@ -673,6 +673,7 @@ function sync_(me, quick) {
     report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
     report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
+    report.reconciled = tryIt_(() => reconcileMain_(mine), e => console.warn('Abgleich Hauptordner: ' + e.message)) || 0;
     syncAssignments_(me, props, labels, ensureLabel, report, since);
     addInboxCounts_(mine, report);
     report.quick = true;
@@ -760,6 +761,7 @@ function sync_(me, quick) {
   report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
   report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
+  report.reconciled = tryIt_(() => reconcileMain_(mine), e => console.warn('Abgleich Hauptordner: ' + e.message)) || 0;
   // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
   if (!props.getProperty('ti_closedBackfill')) {
     tryIt_(() => {
@@ -1294,6 +1296,83 @@ function fixClosedInMain_(mine) {
       n++;
     }));
   });
+  return n;
+}
+
+/**
+ * Vollständiger Abgleich des Hauptordners „Team/<Postfach>“ mit der Tabelle – unabhängig davon, was vorher passiert ist:
+ * Jede Mail im Hauptordner, die laut Tabelle geschlossen, gelöscht oder jemandem zugewiesen ist, wird korrekt einsortiert.
+ * (Die Zuordnung Unterhaltung → Mail-Kennung wird zwischengespeichert, damit das schnell bleibt.)
+ */
+function reconcileMain_(mine) {
+  if (!mine.length) return 0;
+  const cache = CacheService.getUserCache();
+  const keys = JSON.parse(cache.get('ti_tkeys') || '{}'); // Thread-ID → Mail-Kennung
+  const byKey = {};
+  readTable_(SHEETS.assign).rows.forEach(r => { byKey[String(r.key)] = r; });
+  const all = Gmail.Users.Labels.list('me').labels || [];
+  let fresh = 0, n = 0;
+  mine.forEach(ib => {
+    const main = all.find(l => l.name === inboxLabelName_(ib));
+    if (!main) return;
+    let threads = [], pageToken;
+    do {
+      const res = Gmail.Users.Threads.list('me', { labelIds: [main.id], maxResults: 100, pageToken: pageToken });
+      threads = threads.concat((res && res.threads) || []);
+      pageToken = res && res.nextPageToken;
+    } while (pageToken && threads.length < 500);
+    threads.forEach(x => {
+      let key = keys[x.id];
+      if (!key) {
+        if (fresh >= 60) return; // pro Abgleich höchstens 60 neue nachschlagen, der Rest beim nächsten Mal
+        const t = tryIt_(() => GmailApp.getThreadById(x.id));
+        if (!t) return;
+        key = messageKey_(t.getMessages()[0], x.id);
+        keys[x.id] = key;
+        fresh++;
+      }
+      const r = byKey[key];
+      if (!r) return; // noch nie angefasst → gehört in den Hauptordner
+      const st = normStatus_(r.status);
+      tryIt_(() => {
+        if (st === STATUS_CLOSED && r.deletedAt instanceof Date) {
+          Gmail.Users.Threads.trash('me', x.id); n++;
+        } else if (st === STATUS_CLOSED) {
+          const closed = closedLabel_(ib, true);
+          const closedId = (Gmail.Users.Labels.list('me').labels || []).find(l => l.name === closed.getName());
+          Gmail.Users.Threads.modify({ removeLabelIds: [main.id, 'INBOX', 'UNREAD'], addLabelIds: closedId ? [closedId.id] : [] }, 'me', x.id); n++;
+        } else if (String(r.assignee || '').trim()) {
+          Gmail.Users.Threads.modify({ removeLabelIds: [main.id] }, 'me', x.id); n++; // steht im Ordner der Person
+        }
+      });
+    });
+  });
+  // Gegenrichtung: unter „Geschlossen“ darf nichts liegen, was laut Tabelle wieder offen ist
+  mine.forEach(ib => {
+    const main = all.find(l => l.name === inboxLabelName_(ib));
+    const closed = all.find(l => l.name === inboxLabelName_(ib) + '/Geschlossen');
+    if (!closed) return;
+    const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [closed.id], maxResults: 100 }));
+    ((res && res.threads) || []).forEach(x => {
+      let key = keys[x.id];
+      if (!key) {
+        if (fresh >= 60) return;
+        const t = tryIt_(() => GmailApp.getThreadById(x.id));
+        if (!t) return;
+        key = messageKey_(t.getMessages()[0], x.id);
+        keys[x.id] = key;
+        fresh++;
+      }
+      const r = byKey[key];
+      if (!r || normStatus_(r.status) === STATUS_CLOSED) return;
+      const add = (!String(r.assignee || '').trim() && main) ? [main.id] : [];
+      tryIt_(() => { Gmail.Users.Threads.modify({ removeLabelIds: [closed.id], addLabelIds: add }, 'me', x.id); n++; });
+    });
+  });
+  // Zwischenspeicher klein halten
+  const ids = Object.keys(keys);
+  if (ids.length > 3000) ids.slice(0, ids.length - 3000).forEach(id => delete keys[id]);
+  tryIt_(() => cache.put('ti_tkeys', JSON.stringify(keys), 21600));
   return n;
 }
 
