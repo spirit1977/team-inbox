@@ -670,6 +670,7 @@ function sync_(me, quick) {
     report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
     report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
     report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
+    report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
     syncAssignments_(me, props, labels, ensureLabel, report, since);
     addInboxCounts_(mine, report);
     report.quick = true;
@@ -756,6 +757,7 @@ function sync_(me, quick) {
   report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
   report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
   report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
+  report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
   // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
   if (!props.getProperty('ti_closedBackfill')) {
     tryIt_(() => {
@@ -1253,6 +1255,37 @@ function detectDeletes_(me, mine) {
   // Merkliste klein halten (30 Tage)
   Object.keys(seen).forEach(id => { if (now - seen[id] > 31 * 24 * 3600 * 1000) delete seen[id]; });
   props.setProperty('ti_trashSeen', JSON.stringify(seen));
+  return n;
+}
+
+/**
+ * Geschlossene Mails dürfen nie im Hauptordner oder Posteingang stehen.
+ * Das passiert, wenn auf eine geschlossene Mail noch eine Nachricht eingeht (z. B. eine Antwort aus dem Team):
+ * Gmails Filter legt sie dann wieder in den Hauptordner. Hier wird das bei jedem Abgleich korrigiert.
+ */
+function fixClosedInMain_(mine) {
+  const all = Gmail.Users.Labels.list('me').labels || [];
+  let n = 0;
+  mine.forEach(ib => {
+    const main = all.find(l => l.name === inboxLabelName_(ib));
+    const closed = all.find(l => l.name === inboxLabelName_(ib) + '/Geschlossen');
+    if (!main || !closed) return;
+    const res = Gmail.Users.Threads.list('me', { labelIds: [main.id, closed.id], maxResults: 100 });
+    const threads = (res && res.threads) || [];
+    if (!threads.length) return;
+    const status = {};
+    readTable_(SHEETS.assign).rows.forEach(r => { status[String(r.key)] = normStatus_(r.status); });
+    threads.forEach(t => tryIt_(() => {
+      const th = GmailApp.getThreadById(t.id);
+      const key = th && messageKey_(th.getMessages()[0], t.id);
+      if (key && status[key] && status[key] !== STATUS_CLOSED) {
+        Gmail.Users.Threads.modify({ removeLabelIds: [closed.id] }, 'me', t.id); // wieder offen → „Geschlossen“ weg
+      } else {
+        Gmail.Users.Threads.modify({ removeLabelIds: [main.id, 'INBOX'] }, 'me', t.id); // geschlossen → raus aus dem Hauptordner
+      }
+      n++;
+    }));
+  });
   return n;
 }
 
