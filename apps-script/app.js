@@ -233,7 +233,7 @@ function route_(req) {
         if (!info) return;
         const base = { threadId: String(id), key: info.key, subject: info.subject, from: info.from, inbox: info.inbox };
         let rec = null;
-        if (req.spam && !info.inbox) return; // persönliche Mail → geht das Team nichts an
+        if (!info.inbox) return; // persönliche Mail → geht das Team nichts an
         if (req.spam) { // „Spam melden“ in Gmail → für das ganze Team weg
           rec = update_(base, me, row => {
             row.status = STATUS_CLOSED;

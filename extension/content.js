@@ -383,7 +383,8 @@
     const sb = document.getElementById('ti-sidebar');
     const tab = document.getElementById('ti-tab');
     if (!sb) return;
-    const visible = !!cur.threadId && !!visibleHeading();
+    // Nur bei Mails aus einem eingerichteten Team-Postfach (bzw. wenn die Team-Inbox noch aktiviert werden muss)
+    const visible = !!cur.threadId && !!visibleHeading() && (isTeamMail() || configError === 'AUTH');
     const main = mainArea();
     // Der Bereich, der scrollt (mit Scrollbalken) – nur seine Position ist beim Scrollen fest
     const area = main ? scrollerOf(main) : null;
@@ -495,6 +496,7 @@
     const h = visibleHeading();
     if (!h || h.getAttribute('data-legacy-thread-id') !== cur.threadId) return;
     hideTeamLabelChips(h);
+    if (!isTeamMail() && configError !== 'AUTH') { const c = document.getElementById('ti-chip'); if (c) c.remove(); return; }
     let chip = document.getElementById('ti-chip');
     if (!chip || !h.parentElement.contains(chip)) {
       if (chip) chip.remove();
@@ -893,8 +895,21 @@
   }
 
   /** Fügt in Gmail-Schreibfenster „Vorlage“ und – bei Antworten auf die offene Mail – „Senden & schließen“ ein. */
+  /** Gehört die geöffnete Mail zu einem eingerichteten Team-Postfach? Nur dann zeigt sich die Team-Inbox. */
+  function isTeamMail() {
+    return !!(cur.record && cur.record.inbox && inboxOf(cur.record.inbox));
+  }
+
   function decorateComposers() {
     for (const root of composeRoots()) {
+      const main = mainArea();
+      const inThread = !!(cur.threadId && main && main.contains(root));
+      // Antwort auf eine Mail, die nicht zu einem Team-Postfach gehört → keine Team-Inbox-Knöpfe
+      if (inThread && cur.record && !isTeamMail()) {
+        root.querySelectorAll('.ti-compose-td, .ti-compose-row, .ti-from-warn').forEach((el) => el.remove());
+        root.dataset.tiFromBad = '';
+        continue;
+      }
       // Vorlagen
       if (templates.length && !root.querySelector('.ti-compose-tpl')) {
         const btn = document.createElement('div');
@@ -907,8 +922,7 @@
         addToToolbar(root, btn);
       }
       // Senden & schließen – nur bei Antworten in der gerade geöffneten Team-Mail
-      const main = mainArea();
-      const isReplyHere = !!(cur.record && cur.threadId && main && main.contains(root));
+      const isReplyHere = inThread && isTeamMail();
       const existing = root.querySelector('.ti-sendclose');
       if (isReplyHere && !existing) addToToolbar(root, sendCloseButton(root));
       if (!isReplyHere && existing) existing.remove();
@@ -1289,7 +1303,8 @@
     for (const row of document.querySelectorAll('tr.zA')) {
       const idEl = row.querySelector('[data-legacy-thread-id]');
       if (!idEl) continue;
-      const r = listMap.get(idEl.getAttribute('data-legacy-thread-id'));
+      let r = listMap.get(idEl.getAttribute('data-legacy-thread-id'));
+      if (r && !inboxOf(r.inbox)) r = null; // persönliche Mail → keine Team-Inbox-Markierung
       const sig = r ? [r.assignee, r.status, r.noteCount, (r.tags || []).join(',')].join('|') : '';
       let badge = row.querySelector('.ti-badge');
       if ((badge ? badge.dataset.sig : '') === sig && (sig === '' || badge)) continue;

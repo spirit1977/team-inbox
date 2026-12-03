@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.60', '03.12.2026', 'Team-Inbox erscheint nur noch bei Mails aus eingerichteten Team-Postfächern'],
   ['2.5.59', '03.12.2026', 'Kundenantwort öffnet geschlossene Mails in Sekunden wieder; Geschlossene bei allen als gelesen'],
   ['2.5.58', '02.12.2026', '„Spam melden“ gilt für alle: Team-Mail verschwindet bei allen und wird nicht zurückgeholt'],
   ['2.5.57', '02.12.2026', 'Löschen gilt für alle: gelöschte Team-Mails landen bei allen im Papierkorb'],
