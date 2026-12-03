@@ -896,6 +896,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     const toAdd = wantIds.filter(id => !have[id]).map(id => want[id]);
     for (let i = 0; i < toRemove.length; i += 100) gl.removeFromThreads(toRemove.slice(i, i + 100));
     for (let i = 0; i < toAdd.length; i += 100) gl.addToThreads(toAdd.slice(i, i + 100));
+    // Mails, die ein Kollege übernimmt, brauchen meine Aufmerksamkeit nicht → bei mir als gelesen markieren
+    if (name.indexOf('/Kollegen/') > 0) for (let i = 0; i < toAdd.length; i += 100) tryIt_(() => GmailApp.markThreadsRead(toAdd.slice(i, i + 100)));
   });
 
   // Zahlen für die Ordner links: genau so viele, wie wirklich im Ordner liegen
@@ -1167,6 +1169,7 @@ function applyStatusChanges_(mine, lastSync) {
       if (t.isInInbox()) t.moveToArchive();
       if (teamLabel) teamLabel.removeFromThread(t);
       if (ib) closedLabel_(ib, true).addToThread(t);           // → Team/<Postfach>/Geschlossen
+      t.markRead();                                            // erledigt → bei allen als gelesen
     } else {
       if (t.isInTrash()) t.moveToArchive();                    // war im Team gelöscht → zurückholen
       // Wieder geöffnet: in den Hauptordner nur, wenn niemand zuständig ist (sonst steht sie im Ordner der Person)
@@ -1270,6 +1273,9 @@ function fixClosedInMain_(mine) {
     const main = all.find(l => l.name === inboxLabelName_(ib));
     const closed = all.find(l => l.name === inboxLabelName_(ib) + '/Geschlossen');
     if (!main || !closed) return;
+    // Geschlossene Mails sind erledigt → nicht mehr als ungelesen anzeigen
+    const unread = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [closed.id, 'UNREAD'], maxResults: 100 }));
+    ((unread && unread.threads) || []).forEach(t => tryIt_(() => Gmail.Users.Threads.modify({ removeLabelIds: ['UNREAD'] }, 'me', t.id)));
     const res = Gmail.Users.Threads.list('me', { labelIds: [main.id, closed.id], maxResults: 100 });
     const threads = (res && res.threads) || [];
     if (!threads.length) return;
@@ -1301,6 +1307,7 @@ function applyStatusNow_(me, threadId, record) {
     if (teamLabel) teamLabel.removeFromThread(t);
     t.getLabels().forEach(l => { if (isPersonLabel_(l.getName(), inboxes)) l.removeFromThread(t); });
     if (ib) closedLabel_(ib, true).addToThread(t);
+    t.markRead();
   } else if (ib) {
     const closed = closedLabel_(ib, false);
     if (closed) closed.removeFromThread(t);
