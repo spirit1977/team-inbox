@@ -746,15 +746,26 @@ function sync_(me, quick) {
   tryIt_(() => {
     const removed = JSON.parse(PropertiesService.getScriptProperties().getProperty('removedInboxes') || '[]')
       .filter(x => !inboxes.some(ib => ib.address === x.address || ib.name === x.name));
+    // Ordner unter dem Hauptordner, die wie ein Team-Postfach aussehen (mit „Geschlossen“ oder „Meine“), es aber nicht mehr gibt
+    const reserved = ['Zugewiesen', 'Mir zugewiesen', 'Kollegen', 'Meine', 'Postfächer'];
+    labels.forEach(l => {
+      const parts = l.name.split('/');
+      if (parts.length !== 2 || parts[0] !== LABEL_PARENT || reserved.indexOf(parts[1]) >= 0) return;
+      if (inboxes.some(ib => ib.name === parts[1])) return;
+      const ours = labels.some(c => c.name === l.name + '/Geschlossen' || c.name === l.name + '/Meine');
+      if (ours && !removed.some(x => x.name === parts[1])) removed.push({ address: '', name: parts[1] });
+    });
     if (!removed.length) return;
     removed.forEach(x => {
       const base = LABEL_PARENT + '/' + x.name;
       labels.filter(l => l.name === base || l.name.indexOf(base + '/') === 0)
         .sort((a, b) => b.name.length - a.name.length) // Unterordner zuerst
         .forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
-      const q = inboxQuery_(x.address);
-      filters.filter(f => f.criteria && f.criteria.query === q).forEach(f => tryIt_(() => Gmail.Users.Settings.Filters.remove('me', f.id)));
-      delete state[x.address];
+      if (x.address) {
+        const q = inboxQuery_(x.address);
+        filters.filter(f => f.criteria && f.criteria.query === q).forEach(f => tryIt_(() => Gmail.Users.Settings.Filters.remove('me', f.id)));
+        delete state[x.address];
+      }
     });
     labels = Gmail.Users.Labels.list('me').labels || [];
   });
@@ -855,6 +866,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   const repairs = [];
   const assignedThreads = {}; // Thread-ID → { thread, inbox, key } – offene, zugewiesene Team-Mails
   open.forEach(r => {
+    // Mail aus einem gelöschten Team-Postfach → gehört nicht mehr zur Team-Inbox (kein „Zugewiesen“-Ordner)
+    if (r.inbox && !inboxes.some(ib => ib.address === String(r.inbox).toLowerCase())) return;
     const t = findThread(r.key);
     if (!t) return; // Mail liegt nicht in meinem Postfach
     const id = t.getId();
