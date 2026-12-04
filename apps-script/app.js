@@ -610,9 +610,12 @@ function forwardToAssignee_(me, assignee, threadId, record, comment) {
  * - entfernt Label + Filter von Postfächern, in denen sie nicht mehr Mitglied ist
  */
 function sync_(me, quick) {
+  const t0 = Date.now();
+  const timeLeft = () => Date.now() - t0 < 240000; // Apps Script bricht nach 6 Minuten ab → Zusatzarbeit rechtzeitig vertagen
   const props = PropertiesService.getUserProperties();
   const state = JSON.parse(props.getProperty('ti_state') || '{}');
-  const report = { added: [], removed: [], assigned: 0 };
+  const report = { added: [], removed: [], assigned: 0, errors: [] };
+  const warn = label => e => { console.warn(label + ': ' + (e && e.message)); report.errors.push(label + ': ' + (e && e.message)); };
 
   let labels = Gmail.Users.Labels.list('me').labels || [];
 
@@ -658,14 +661,14 @@ function sync_(me, quick) {
   // Schneller Abgleich (z. B. direkt nach einer Zuweisung): nur Status und Zuweisungs-Ordner
   if (quick) {
     const since = Number(props.getProperty('ti_lastSyncAt')) || 0;
-    report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
-    report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, since), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
-    report.rules = tryIt_(() => applyRules_(mine, since), e => console.warn('Regeln: ' + e.message)) || [];
-    report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
-    report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), e => console.warn('Status: ' + e.message)) || 0;
-    report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
-    report.reconciled = tryIt_(() => reconcileMain_(mine), e => console.warn('Abgleich Hauptordner: ' + e.message)) || 0;
-    syncAssignments_(me, props, labels, ensureLabel, report, since);
+    report.rescued = tryIt_(() => rescueFromSpam_(mine), warn('Spam')) || 0;
+    report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, since), warn('Wieder-Öffnen')) || [];
+    report.rules = tryIt_(() => applyRules_(mine, since), warn('Regeln')) || [];
+    report.deleted = tryIt_(() => detectDeletes_(me, mine), warn('Löschen')) || 0;
+    report.statusApplied = tryIt_(() => applyStatusChanges_(mine, since), warn('Status')) || 0;
+    report.closedFixed = tryIt_(() => fixClosedInMain_(mine), warn('Geschlossen')) || 0;
+    report.reconciled = timeLeft() && tryIt_(() => reconcileMain_(mine), warn('Abgleich Hauptordner')) || 0;
+    if (timeLeft()) tryIt_(() => syncAssignments_(me, props, labels, ensureLabel, report, since), warn('Zuweisungen'));
     addInboxCounts_(mine, report);
     report.quick = true;
     return report;
@@ -673,7 +676,7 @@ function sync_(me, quick) {
 
   if (mine.length) ensureLabel(LABEL_PARENT);
 
-  mine.forEach(ib => {
+  mine.forEach(ib => tryIt_(() => {
     const prev = state[ib.address] || {};
     const labelName = inboxLabelName_(ib);
     // älterer Ordner „Team/Postfächer/<Name>“ wird dabei umbenannt (gleiche Kennung → Filter und Mails bleiben erhalten)
@@ -726,7 +729,7 @@ function sync_(me, quick) {
         filters.filter(f => f.criteria && f.criteria.query === query && (!existing || f.id !== existing.id))
           .forEach(f => tryIt_(() => Gmail.Users.Settings.Filters.remove('me', f.id)));
         const created = tryIt_(() => Gmail.Users.Settings.Filters.create({ criteria: { query: query }, action: action }, 'me'),
-          e => console.warn('Filter: ' + e.message));
+          warn('Filter'));
         if (created) filterId = created.id;
       }
     }
@@ -739,7 +742,7 @@ function sync_(me, quick) {
       report.added.push(ib.name);
     }
     state[ib.address] = { labelId: label.id, filterId: filterId };
-  });
+  }, warn('Postfach ' + ib.name)));
 
   // Gelöschte Team-Postfächer: Ordner (samt Unterordnern) und Gmail-Filter bei jedem entfernen –
   // auch wenn dieses Postfach die Zuordnung nicht mehr kennt. Die Mails selbst bleiben in „Alle Nachrichten“.
@@ -788,13 +791,13 @@ function sync_(me, quick) {
 
   const lastSync = Number(props.getProperty('ti_lastSyncAt')) || 0;
   const syncStarted = Date.now();
-  report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), e => console.warn('Wieder-Öffnen: ' + e.message)) || [];
-  report.rules = tryIt_(() => applyRules_(mine, lastSync), e => console.warn('Regeln: ' + e.message)) || [];
-  report.rescued = tryIt_(() => rescueFromSpam_(mine), e => console.warn('Spam: ' + e.message)) || 0;
-  report.deleted = tryIt_(() => detectDeletes_(me, mine), e => console.warn('Löschen: ' + e.message)) || 0;
-  report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), e => console.warn('Status: ' + e.message)) || 0;
-  report.closedFixed = tryIt_(() => fixClosedInMain_(mine), e => console.warn('Geschlossen: ' + e.message)) || 0;
-  report.reconciled = tryIt_(() => reconcileMain_(mine), e => console.warn('Abgleich Hauptordner: ' + e.message)) || 0;
+  report.reopened = tryIt_(() => reopenOnCustomerReply_(me, mine, lastSync), warn('Wieder-Öffnen')) || [];
+  report.rules = tryIt_(() => applyRules_(mine, lastSync), warn('Regeln')) || [];
+  report.rescued = tryIt_(() => rescueFromSpam_(mine), warn('Spam')) || 0;
+  report.deleted = tryIt_(() => detectDeletes_(me, mine), warn('Löschen')) || 0;
+  report.statusApplied = tryIt_(() => applyStatusChanges_(mine, lastSync), warn('Status')) || 0;
+  report.closedFixed = tryIt_(() => fixClosedInMain_(mine), warn('Geschlossen')) || 0;
+  report.reconciled = timeLeft() && tryIt_(() => reconcileMain_(mine), warn('Abgleich Hauptordner')) || 0;
   // Einmalig: schon früher geschlossene Mails in die neuen „Geschlossen“-Ordner einsortieren
   if (!props.getProperty('ti_closedBackfill')) {
     tryIt_(() => {
@@ -810,16 +813,17 @@ function sync_(me, quick) {
           if (t) closedLabel_(ib, true).addToThread(t);
         });
       props.setProperty('ti_closedBackfill', '1');
-    }, e => console.warn('Geschlossen nachsortieren: ' + e.message));
+    }, warn('Geschlossen nachsortieren'));
   }
-  syncAssignments_(me, props, labels, ensureLabel, report, lastSync);
+  if (timeLeft()) tryIt_(() => syncAssignments_(me, props, labels, ensureLabel, report, lastSync), warn('Zuweisungen'));
   addInboxCounts_(mine, report);
   props.setProperty('ti_lastSyncAt', String(syncStarted));
 
   props.setProperty('ti_state', JSON.stringify(state));
   touchLastSeen_(me);
   report.inboxes = mine.map(ib => ib.name);
-  report.sendAs = sendAsStatus_(me, mine);
+  report.sendAs = tryIt_(() => sendAsStatus_(me, mine), warn('Senden als')) || [];
+  report.ms = Date.now() - t0;
   return report;
 }
 

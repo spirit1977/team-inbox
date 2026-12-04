@@ -58,11 +58,14 @@ async function refreshStatus() {
       if (r && r.ok) {
         const names = (r.data && r.data.inboxes) || [];
         const missing = ((r.data && r.data.sendAs) || []).filter((x) => !x.ok).map((x) => x.address);
-        msg(syncEl, names.length ? (missing.length ? 'warn' : 'ok') : 'warn', names.length
+        const hasErr = !!(r.data && r.data.errors && r.data.errors.length);
+        msg(syncEl, names.length ? (missing.length || hasErr ? 'warn' : 'ok') : 'warn', names.length
           ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.` +
             (missing.length
               ? `\n\nNoch einzurichten: Antworten von ${missing.join(', ')} („Senden als“). In Gmail erscheint dazu unten rechts ein Hinweis mit den Schritten.`
-              : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.')
+              : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.') +
+            ((r.data && r.data.errors && r.data.errors.length) ? '\n\n⚠ Beim Abgleich gab es Probleme (bitte Bildschirmfoto an den Admin):\n' + r.data.errors.slice(0, 5).join('\n') : '') +
+            ((r.data && r.data.ms) ? `\n\nAbgleich-Dauer: ${Math.round(r.data.ms / 1000)} Sekunden` : '')
           : 'Du bist noch in keinem Team-Postfach. Der Admin muss dich in den Optionen bei einem Postfach anhaken.');
       } else {
         msg(syncEl, 'err', 'Die Team-Ordner konnten nicht eingerichtet werden: ' + ((r && (r.message || r.error)) || 'keine Antwort'));

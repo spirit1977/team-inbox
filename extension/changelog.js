@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.70', '04.12.2026', 'Optionen zeigen Probleme und Dauer des Abgleichs an'],
   ['2.5.69', '04.12.2026', 'Mehrfach-Änderung funktioniert auch mit „Alle … Konversationen auswählen“'],
   ['2.5.68', '04.12.2026', 'Mehrfach-Änderung bearbeitet alle Mails gleichzeitig (viel schneller), keine 50er-Grenze mehr'],
   ['2.5.67', '04.12.2026', 'Mehrfach-Auswahl bietet nur Mitglieder des geöffneten Postfachs an'],
