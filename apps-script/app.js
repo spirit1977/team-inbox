@@ -741,6 +741,24 @@ function sync_(me, quick) {
     state[ib.address] = { labelId: label.id, filterId: filterId };
   });
 
+  // Gelöschte Team-Postfächer: Ordner (samt Unterordnern) und Gmail-Filter bei jedem entfernen –
+  // auch wenn dieses Postfach die Zuordnung nicht mehr kennt. Die Mails selbst bleiben in „Alle Nachrichten“.
+  tryIt_(() => {
+    const removed = JSON.parse(PropertiesService.getScriptProperties().getProperty('removedInboxes') || '[]')
+      .filter(x => !inboxes.some(ib => ib.address === x.address || ib.name === x.name));
+    if (!removed.length) return;
+    removed.forEach(x => {
+      const base = LABEL_PARENT + '/' + x.name;
+      labels.filter(l => l.name === base || l.name.indexOf(base + '/') === 0)
+        .sort((a, b) => b.name.length - a.name.length) // Unterordner zuerst
+        .forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
+      const q = inboxQuery_(x.address);
+      filters.filter(f => f.criteria && f.criteria.query === q).forEach(f => tryIt_(() => Gmail.Users.Settings.Filters.remove('me', f.id)));
+      delete state[x.address];
+    });
+    labels = Gmail.Users.Labels.list('me').labels || [];
+  });
+
   // Nicht mehr Mitglied → Filter und Label entfernen (die Mails selbst bleiben in "Alle Nachrichten")
   Object.keys(state).forEach(addr => {
     if (mine.some(ib => ib.address === addr)) return;
@@ -2004,7 +2022,14 @@ function adminRemoveInbox_(req) {
   withLock_(() => {
     const t = readTable_(SHEETS.inboxes);
     const row = t.rows.find(r => String(r.address).toLowerCase() === address);
-    if (row) t.sh.deleteRow(row._row);
+    if (row) {
+      // merken, damit bei allen der Ordner und der Gmail-Filter dieses Postfachs verschwinden
+      const props = PropertiesService.getScriptProperties();
+      const removed = JSON.parse(props.getProperty('removedInboxes') || '[]').filter(x => x.address !== address);
+      removed.push({ address: address, name: String(row.name || '').trim() || address.split('@')[0] });
+      props.setProperty('removedInboxes', JSON.stringify(removed.slice(-50)));
+      t.sh.deleteRow(row._row);
+    }
   });
   return { data: adminLoad_() };
 }
