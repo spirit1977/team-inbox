@@ -1364,7 +1364,13 @@
       }
       decorateRows();
       try {
-        const data = await api('bulk', { threadIds: list.slice(0, 50), ...payload });
+        // in Paketen zu 100 – so geht auch „alle auswählen“ ohne Grenze
+        const data = { records: [] };
+        for (let i = 0; i < list.length; i += 100) {
+          if (list.length > 100) msgEl.textContent = `${label} … (${Math.min(i + 100, list.length)} von ${list.length})`;
+          const part = await api('bulk', { threadIds: list.slice(i, i + 100), ...payload });
+          data.records.push(...(part.records || []));
+        }
         (data.records || []).forEach((r) => {
           // Notizen hat der schnelle Weg nicht mitgeschickt → die bekannten behalten
           const prev = [...listMap.values()].find((x) => x.key === r.key);
@@ -1374,7 +1380,7 @@
         decorateRows();
         requestSync(true, true);
         setTimeout(refreshGmailList, 300); // Mails sind im eigenen Postfach schon umsortiert → Liste neu laden
-        msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert` + (list.length > 50 ? ' (max. 50 auf einmal)' : '');
+        msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert`;
       } catch (e) {
         msgEl.textContent = '⚠ ' + e.message;
       }

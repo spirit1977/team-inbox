@@ -1364,24 +1364,36 @@ function bulk_(req, me) {
   const status = req.status ? normStatus_(req.status) : null;
   if (assignee && !readTeam_().some(t => t.email === assignee)) throw new Error(assignee + ' gehört nicht zum Team.');
 
-  // 1. Mails nachschlagen (nur die erste Nachricht – reicht für Kennung und Postfach)
+  // 1. Mails nachschlagen – alle gleichzeitig über die Gmail-Schnittstelle (statt eine nach der anderen)
+  const ids = (req.threadIds || []).slice(0, 100).map(String);
+  const metas = gmailFetchAll_(ids.map(id => ({
+    url: 'threads/' + encodeURIComponent(id) + '?format=metadata' +
+      ['Message-ID', 'Message-Id', 'To', 'Cc', 'List-Id', 'From', 'Subject', 'Reply-To', 'X-Original-From', 'X-Original-Sender']
+        .map(h => '&metadataHeaders=' + encodeURIComponent(h)).join(''),
+  })));
+  const all = Gmail.Users.Labels.list('me').labels || [];
+  const labelName = {};
+  all.forEach(l => { labelName[l.id] = l.name; });
   const items = [];
-  (req.threadIds || []).slice(0, 50).forEach(id => {
-    id = String(id);
-    const t = tryIt_(() => GmailApp.getThreadById(id));
-    if (!t) return;
-    const first = t.getMessages()[0];
-    const head = [first.getTo(), first.getCc(), tryIt_(() => first.getHeader('List-Id'))].join(' ').toLowerCase();
-    let inbox = matchInbox_(head);
+  ids.forEach((id, i) => {
+    const th = metas[i];
+    const first = th && th.messages && th.messages[0];
+    if (!first) return;
+    const h = {};
+    ((first.payload && first.payload.headers) || []).forEach(x => { const k = String(x.name).toLowerCase(); if (!(k in h)) h[k] = String(x.value); });
+    const msgLike = { getFrom: () => h['from'] || '', getHeader: n => h[String(n).toLowerCase()] || '' };
+    let inbox = matchInbox_([h['to'], h['cc'], h['list-id']].join(' ').toLowerCase());
     if (!inbox) {
-      const names = tryIt_(() => t.getLabels().map(l => l.getName())) || [];
-      const ib = inboxes.find(i => names.some(n => isInboxLabelOf_(n, i)));
+      const names = [];
+      th.messages.forEach(m => (m.labelIds || []).forEach(l => { if (labelName[l]) names.push(labelName[l]); }));
+      const ib = inboxes.find(x => names.some(n => isInboxLabelOf_(n, x)));
       if (ib) inbox = ib.address;
     }
     if (!inbox) return; // persönliche Mail → geht das Team nichts an
-    const ib = inboxes.find(i => i.address === inbox);
+    const ib = inboxes.find(x => x.address === inbox);
     if (assignee && ib && ib.members.length && ib.members.indexOf(assignee) < 0) return; // nicht im Postfach
-    items.push({ id: id, thread: t, key: messageKey_(first, id), subject: t.getFirstMessageSubject() || '', from: realFrom_(first), inbox: inbox });
+    const mid = String(h['message-id'] || '').replace(/^\s*</, '').replace(/>\s*$/, '').trim();
+    items.push({ id: id, ib: ib, key: mid || ('thread:' + id), subject: h['subject'] || '', from: realFrom_(msgLike), inbox: inbox });
   });
 
   // 2. Tabelle einmal lesen, alles ändern, einmal schreiben
@@ -1429,14 +1441,85 @@ function bulk_(req, me) {
     }
   });
 
-  // 3. Im eigenen Postfach sofort umsortieren (die anderen ziehen per Abgleich nach)
-  items.forEach(it => tryIt_(() => {
-    const rec = toRecord_(it.row, null);
-    if (normStatus_(it.row.status) === STATUS_CLOSED && it.row.deletedAt instanceof Date) { if (!req.spam) it.thread.moveToTrash(); }
-    else if (status || req.spam) applyStatusNow_(me, it.id, rec);
-    if (assignee !== null) applyAssignmentNow_(me, it.id, rec);
-  }));
+  // 3. Im eigenen Postfach sofort umsortieren – wieder alle gleichzeitig (die anderen ziehen per Abgleich nach)
+  let labels = Gmail.Users.Labels.list('me').labels || [];
+  const idOf = (name, create) => {
+    let l = labels.find(x => x.name === name);
+    if (!l && create) {
+      const parts = name.split('/');
+      for (let i = 1; i <= parts.length; i++) {
+        const n = parts.slice(0, i).join('/');
+        if (!labels.some(x => x.name === n)) {
+          const c = tryIt_(() => Gmail.Users.Labels.create({ name: n, labelListVisibility: 'labelShow', messageListVisibility: 'show' }, 'me'));
+          if (c) labels.push(c);
+        }
+      }
+      l = labels.find(x => x.name === name);
+    }
+    return l ? l.id : null;
+  };
+  const mods = [];
+  items.forEach(it => {
+    if (!it.row || !it.ib) return;
+    const base = inboxLabelName_(it.ib);
+    const mainId = idOf(base, false);
+    // alle Personen-Ordner dieses Postfachs (Meine, Kollegen/…) – werden neu gesetzt
+    const personIds = labels.filter(l => l.name === base + '/Meine' || l.name.indexOf(base + '/Kollegen/') === 0).map(l => l.id);
+    const add = [], remove = [];
+    const st = normStatus_(it.row.status);
+    const who = String(it.row.assignee || '').toLowerCase();
+    if (req.spam) return; // liegt beim Melden schon im Spam
+    if (st === STATUS_CLOSED) {
+      const closedId = idOf(base + '/Geschlossen', true);
+      if (closedId) add.push(closedId);
+      if (mainId) remove.push(mainId);
+      remove.push('INBOX', 'UNREAD');
+      remove.push.apply(remove, personIds);
+    } else {
+      const closedId = idOf(base + '/Geschlossen', false);
+      if (closedId) remove.push(closedId);
+      remove.push.apply(remove, personIds);
+      if (!who) { if (mainId) add.push(mainId); }
+      else {
+        if (mainId) remove.push(mainId);
+        const pid = idOf(personLabelOf_({ assignee: who, inbox: it.inbox }, inboxes, me), true);
+        if (pid) add.push(pid);
+        if (who === me) add.push('INBOX');
+        else remove.push('UNREAD'); // übernimmt ein Kollege → bei mir als gelesen
+      }
+    }
+    const rm = remove.filter(x => add.indexOf(x) < 0);
+    mods.push({ url: 'threads/' + encodeURIComponent(it.id) + '/modify', method: 'post', payload: { addLabelIds: add, removeLabelIds: rm } });
+  });
+  gmailFetchAll_(mods);
+  // selbst übernommene Mails merken (werden beim Abgeben wieder aus dem Posteingang genommen)
+  if (assignee === me) tryIt_(() => {
+    const props = PropertiesService.getUserProperties();
+    const inboxed = JSON.parse(props.getProperty('ti_inboxed') || '[]');
+    items.forEach(it => { if (inboxed.indexOf(it.id) < 0) inboxed.push(it.id); });
+    props.setProperty('ti_inboxed', JSON.stringify(inboxed));
+  });
   return { records: records };
+}
+
+/** Viele Gmail-Anfragen gleichzeitig senden (statt nacheinander). Antwort je Anfrage als Objekt, bei Fehler null. */
+function gmailFetchAll_(reqs) {
+  if (!reqs.length) return [];
+  const token = ScriptApp.getOAuthToken();
+  const out = [];
+  for (let i = 0; i < reqs.length; i += 50) {
+    const chunk = reqs.slice(i, i + 50).map(r => ({
+      url: 'https://gmail.googleapis.com/gmail/v1/users/me/' + r.url,
+      method: r.method || 'get',
+      contentType: 'application/json',
+      payload: r.payload ? JSON.stringify(r.payload) : undefined,
+      headers: { Authorization: 'Bearer ' + token },
+      muteHttpExceptions: true,
+    }));
+    const res = UrlFetchApp.fetchAll(chunk);
+    res.forEach(x => out.push(x.getResponseCode() < 300 ? tryIt_(() => JSON.parse(x.getContentText() || '{}')) : null));
+  }
+  return out;
 }
 
 /** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */
