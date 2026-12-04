@@ -225,30 +225,8 @@ function route_(req) {
       return { record: record };
     }
 
-    case 'bulk': {
-      // Mehrere Mails auf einmal zuweisen und/oder Status setzen (aus der Mail-Liste in Gmail)
-      const records = [];
-      (req.threadIds || []).slice(0, 50).forEach(id => {
-        const info = tryIt_(() => resolve_(String(id)));
-        if (!info) return;
-        const base = { threadId: String(id), key: info.key, subject: info.subject, from: info.from, inbox: info.inbox };
-        let rec = null;
-        if (!info.inbox) return; // persönliche Mail → geht das Team nichts an
-        if (req.spam) { // „Spam melden“ in Gmail → für das ganze Team weg
-          rec = update_(base, me, row => {
-            row.status = STATUS_CLOSED;
-            row.statusAt = new Date();
-            row.deletedAt = new Date();
-          }, () => appendNote_(base.key, me, 'hat die Mail als Spam gemeldet', 'system'));
-          records.push(rec);
-          return;
-        }
-        if (req.assignee !== undefined && req.assignee !== null) rec = tryIt_(() => route_(Object.assign({ action: 'assign', assignee: req.assignee }, base)).record) || null;
-        if (req.status) rec = route_(Object.assign({ action: 'status', status: req.status }, base)).record;
-        if (rec) records.push(rec);
-      });
-      return { records: records };
-    }
+    case 'bulk':
+      return bulk_(req, me);
 
     case 'addNote': {
       const text = String(req.text || '').trim();
@@ -1374,6 +1352,91 @@ function reconcileMain_(mine) {
   if (ids.length > 3000) ids.slice(0, ids.length - 3000).forEach(id => delete keys[id]);
   tryIt_(() => cache.put('ti_tkeys', JSON.stringify(keys), 21600));
   return n;
+}
+
+/**
+ * Mehrere Mails auf einmal zuweisen / Status setzen / als Spam melden – in EINEM Schreibvorgang
+ * (statt Mail für Mail), danach im eigenen Postfach umsortieren. Deutlich schneller als einzeln.
+ */
+function bulk_(req, me) {
+  const inboxes = readInboxes_();
+  const assignee = (req.assignee === undefined || req.assignee === null) ? null : String(req.assignee).trim().toLowerCase();
+  const status = req.status ? normStatus_(req.status) : null;
+  if (assignee && !readTeam_().some(t => t.email === assignee)) throw new Error(assignee + ' gehört nicht zum Team.');
+
+  // 1. Mails nachschlagen (nur die erste Nachricht – reicht für Kennung und Postfach)
+  const items = [];
+  (req.threadIds || []).slice(0, 50).forEach(id => {
+    id = String(id);
+    const t = tryIt_(() => GmailApp.getThreadById(id));
+    if (!t) return;
+    const first = t.getMessages()[0];
+    const head = [first.getTo(), first.getCc(), tryIt_(() => first.getHeader('List-Id'))].join(' ').toLowerCase();
+    let inbox = matchInbox_(head);
+    if (!inbox) {
+      const names = tryIt_(() => t.getLabels().map(l => l.getName())) || [];
+      const ib = inboxes.find(i => names.some(n => isInboxLabelOf_(n, i)));
+      if (ib) inbox = ib.address;
+    }
+    if (!inbox) return; // persönliche Mail → geht das Team nichts an
+    const ib = inboxes.find(i => i.address === inbox);
+    if (assignee && ib && ib.members.length && ib.members.indexOf(assignee) < 0) return; // nicht im Postfach
+    items.push({ id: id, thread: t, key: messageKey_(first, id), subject: t.getFirstMessageSubject() || '', from: realFrom_(first), inbox: inbox });
+  });
+
+  // 2. Tabelle einmal lesen, alles ändern, einmal schreiben
+  const records = [];
+  withLock_(() => {
+    const table = readTable_(SHEETS.assign);
+    const byKey = {};
+    table.rows.forEach(r => { byKey[String(r.key)] = r; });
+    const now = new Date();
+    const newRows = [];
+    const notes = [];
+    items.forEach(it => {
+      let row = byKey[it.key];
+      const isNew = !row;
+      if (isNew) row = { key: it.key, subject: it.subject, from: it.from, assignee: '', status: STATUS_NEW, threadIds: '', createdAt: now, inbox: it.inbox };
+      const before = { assignee: String(row.assignee || '').toLowerCase(), status: normStatus_(row.status) };
+      if (req.spam) {
+        row.status = STATUS_CLOSED; row.statusAt = now; row.deletedAt = now;
+        notes.push([safe_(it.key), me, now, 'hat die Mail als Spam gemeldet', 'system']);
+      }
+      if (assignee !== null && assignee !== before.assignee) {
+        row.assignee = assignee;
+        if (before.status === STATUS_CLOSED && !status) { row.status = STATUS_NEW; row.statusAt = now; row.deletedAt = ''; }
+        notes.push([safe_(it.key), me, now, !assignee ? 'hat die Zuweisung aufgehoben – die Mail liegt wieder im Team-Postfach'
+          : assignee === me ? 'hat die Mail übernommen' : 'hat die Mail zugewiesen an ' + displayName_(assignee), 'system']);
+      }
+      if (status && status !== normStatus_(row.status)) {
+        row.status = status; row.statusAt = now;
+        if (status !== STATUS_CLOSED) row.deletedAt = '';
+        notes.push([safe_(it.key), me, now, 'hat den Status auf „' + STATUS_LABEL[status] + '“ gesetzt', 'system']);
+      }
+      addThreadId_(row, it.id);
+      if (!row.inbox) row.inbox = it.inbox;
+      row.updatedAt = now;
+      row.updatedBy = me;
+      if (isNew) { newRows.push(rowValues_(row)); byKey[it.key] = row; }
+      else table.sh.getRange(row._row, 1, 1, SHEETS.assign.headers.length).setValues([rowValues_(row)]);
+      it.row = row;
+      records.push(toRecord_(row, null));
+    });
+    if (newRows.length) table.sh.getRange(table.sh.getLastRow() + 1, 1, newRows.length, newRows[0].length).setValues(newRows);
+    if (notes.length) {
+      const ns = sheet_(SHEETS.notes);
+      ns.getRange(ns.getLastRow() + 1, 1, notes.length, notes[0].length).setValues(notes);
+    }
+  });
+
+  // 3. Im eigenen Postfach sofort umsortieren (die anderen ziehen per Abgleich nach)
+  items.forEach(it => tryIt_(() => {
+    const rec = toRecord_(it.row, null);
+    if (normStatus_(it.row.status) === STATUS_CLOSED && it.row.deletedAt instanceof Date) { if (!req.spam) it.thread.moveToTrash(); }
+    else if (status || req.spam) applyStatusNow_(me, it.id, rec);
+    if (assignee !== null) applyAssignmentNow_(me, it.id, rec);
+  }));
+  return { records: records };
 }
 
 /** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */

@@ -1345,9 +1345,24 @@
       const msgEl = bar.querySelector('.ti-bulk-msg');
       bar.querySelectorAll('select').forEach((x) => { x.disabled = true; });
       msgEl.textContent = `${label} … (${list.length})`;
+      // sofort anzeigen (Markierungen in der Liste), gespeichert wird im Hintergrund
+      for (const id of list) {
+        const r = listMap.get(id);
+        if (!r) continue;
+        const upd = { ...r };
+        if (payload.assignee !== undefined) upd.assignee = payload.assignee;
+        if (payload.status) upd.status = payload.status;
+        storeInList(upd);
+      }
+      decorateRows();
       try {
         const data = await api('bulk', { threadIds: list.slice(0, 50), ...payload });
-        (data.records || []).forEach((r) => storeInList(r));
+        (data.records || []).forEach((r) => {
+          // Notizen hat der schnelle Weg nicht mitgeschickt → die bekannten behalten
+          const prev = [...listMap.values()].find((x) => x.key === r.key);
+          if (prev && !r.notes) { r.notes = prev.notes; r.noteCount = prev.noteCount; }
+          storeInList(r);
+        });
         decorateRows();
         requestSync(true, true);
         setTimeout(refreshGmailList, 300); // Mails sind im eigenen Postfach schon umsortiert → Liste neu laden
