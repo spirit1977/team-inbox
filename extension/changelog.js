@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.64', '04.12.2026', 'Auf-/Zuklappen: schneller und genauer'],
   ['2.5.63', '04.12.2026', 'Automatisches Auf-/Zuklappen: Pfeil und Zustand werden zuverlässiger erkannt'],
   ['2.5.62', '04.12.2026', 'Postfach-Ordner klappen automatisch zu, wenn es nichts Ungelesenes gibt'],
   ['2.5.61', '03.12.2026', 'Mehrfach-Auswahl nur noch bei Team-Mails'],

@@ -1126,41 +1126,42 @@
       try { return decodeURIComponent(x.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')).indexOf(path + '/') === 0; } catch (e) { return false; }
     });
   }
-  /** Gmails kleiner Pfeil links neben dem Ordnernamen. */
-  function foldArrow(a) {
-    const lr = a.getBoundingClientRect();
-    let el = a;
-    for (let i = 0; i < 6 && el; i++, el = el.parentElement) {
-      const cands = [...el.querySelectorAll('[aria-expanded], [role="button"], .TH, [class*="aih"], [class*="aii"]')].filter((c) => {
-        if (c.contains(a) || a.contains(c) || c.closest('.ti-navcount')) return false;
-        const r = c.getBoundingClientRect();
-        return r.width > 0 && r.width < 40 && r.height > 0 && r.right <= lr.left + 2 && Math.abs((r.top + r.bottom) / 2 - (lr.top + lr.bottom) / 2) < 14;
-      });
-      if (cands.length) return cands.sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right)[0];
+  /** Die eine Zeile links, in der der Ordnername steht (größter Vorfahr, der noch eine Zeile hoch ist). */
+  function navRow(a) {
+    let row = a;
+    for (let el = a.parentElement, i = 0; el && i < 8; el = el.parentElement, i++) {
+      const h = el.getBoundingClientRect().height;
+      if (h > 44 || h === 0) break;
+      row = el;
     }
-    return null;
+    return row;
   }
   /**
    * Postfach-Ordner links automatisch auf- bzw. zuklappen: aufgeklappt, wenn es dort ungelesene Mails gibt, sonst zu.
    * Reagiert nur, wenn sich das ändert – von Hand auf- oder zugeklappte Ordner bleiben bis dahin, wie sie sind.
    */
   function autoFold(a, path) {
-    // Gmails eigene Zahl (ungelesen) steht in derselben Zeile; unsere graue „(n)“ zählt nicht
+    const row = navRow(a);
     const lr = a.getBoundingClientRect();
+    // Gmails eigene Zahl (ungelesen) rechts in der Zeile; unsere graue „(n)“ zählt nicht
     let unread = 0;
-    let el = a;
-    for (let i = 0; i < 6 && el && !unread; i++, el = el.parentElement) {
-      for (const c of el.querySelectorAll('*')) {
-        if (c.childElementCount || c.closest('.ti-navcount') || c === a) continue;
-        const t = c.textContent.trim();
-        if (!/^\d+$/.test(t)) continue;
-        const r = c.getBoundingClientRect();
-        if (r.width > 0 && Math.abs((r.top + r.bottom) / 2 - (lr.top + lr.bottom) / 2) < 12 && r.left > lr.left) { unread = Number(t); break; }
-      }
+    for (const c of row.querySelectorAll('div, span')) {
+      if (c.childElementCount || c.closest('.ti-navcount') || a.contains(c)) continue;
+      const t = c.textContent.trim();
+      if (/^\d+$/.test(t) && c.getBoundingClientRect().left > lr.left) { unread = Number(t); break; }
     }
     const want = unread > 0 ? 'open' : 'closed';
     if (foldState[path] === want) return;
-    const arrow = foldArrow(a);
+    // der kleine Pfeil links vom Namen
+    const cands = [...row.querySelectorAll('div, span, [role="button"]')].filter((c) => {
+      if (c.contains(a) || a.contains(c)) return false;
+      const r = c.getBoundingClientRect();
+      return r.width > 0 && r.width < 40 && r.height > 0 && r.right <= lr.left + 2 && !c.textContent.trim();
+    });
+    // bevorzugt, was sich als Schalter zu erkennen gibt; sonst das am weitesten links (der Pfeil steht vor dem Farb-Symbol)
+    const arrow = cands.find((c) => c.hasAttribute('aria-expanded') || c.getAttribute('role') === 'button') ||
+      cands.filter((c) => getComputedStyle(c).cursor === 'pointer').sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left)[0] ||
+      cands.sort((x, y) => x.getBoundingClientRect().left - y.getBoundingClientRect().left)[0];
     if (!arrow) return;
     foldState[path] = want;
     if ((want === 'open') !== childrenVisible(path)) {
