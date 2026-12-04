@@ -67,7 +67,7 @@ async function refreshStatus() {
         const missing = ((r.data && r.data.sendAs) || []).filter((x) => !x.ok).map((x) => x.address);
         const hasErr = !!(r.data && r.data.errors && r.data.errors.length);
         msg(syncEl, names.length ? (missing.length || hasErr ? 'warn' : 'ok') : 'warn', names.length
-          ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => 'Team/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.` +
+          ? `✓ Deine Team-Ordner in Gmail: ${names.map((n) => ((meta && meta.rootLabel) || 'Team') + '/' + n).join(', ')} – Gmail einmal neu laden (F5), falls sie links noch fehlen.` +
             (missing.length
               ? `\n\nNoch einzurichten: Antworten von ${missing.join(', ')} („Senden als“). In Gmail erscheint dazu unten rechts ein Hinweis mit den Schritten.`
               : '\n✓ „Senden als“ ist für alle deine Team-Postfächer eingerichtet.') +
