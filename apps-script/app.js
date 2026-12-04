@@ -1370,6 +1370,8 @@ function reconcileMain_(mine) {
       pageToken = res && res.nextPageToken;
     } while (pageToken && threads.length < 500);
     tryIt_(() => prefetch(threads.map(x => x.id)));
+    const mods = [];
+    let closedId;
     threads.forEach(x => {
       let key = keys[x.id];
       if (!key) {
@@ -1383,18 +1385,21 @@ function reconcileMain_(mine) {
       const r = byKey[key];
       if (!r) return; // noch nie angefasst → gehört in den Hauptordner
       const st = normStatus_(r.status);
-      tryIt_(() => {
-        if (st === STATUS_CLOSED && r.deletedAt instanceof Date) {
-          Gmail.Users.Threads.trash('me', x.id); n++;
-        } else if (st === STATUS_CLOSED) {
-          const closed = closedLabel_(ib, true);
-          const closedId = (Gmail.Users.Labels.list('me').labels || []).find(l => l.name === closed.getName());
-          Gmail.Users.Threads.modify({ removeLabelIds: [main.id, 'INBOX', 'UNREAD'], addLabelIds: closedId ? [closedId.id] : [] }, 'me', x.id); n++;
-        } else if (String(r.assignee || '').trim()) {
-          Gmail.Users.Threads.modify({ removeLabelIds: [main.id] }, 'me', x.id); n++; // steht im Ordner der Person
+      if (st === STATUS_CLOSED && r.deletedAt instanceof Date) {
+        mods.push({ url: 'threads/' + encodeURIComponent(x.id) + '/trash', method: 'post' });
+      } else if (st === STATUS_CLOSED) {
+        if (closedId === undefined) {
+          const c = closedLabel_(ib, true);
+          const l = c && (Gmail.Users.Labels.list('me').labels || []).find(z => z.name === c.getName());
+          closedId = l ? l.id : null;
         }
-      });
+        mods.push({ url: 'threads/' + encodeURIComponent(x.id) + '/modify', method: 'post',
+          payload: { removeLabelIds: [main.id, 'INBOX', 'UNREAD'], addLabelIds: closedId ? [closedId] : [] } });
+      } else if (String(r.assignee || '').trim()) {
+        mods.push({ url: 'threads/' + encodeURIComponent(x.id) + '/modify', method: 'post', payload: { removeLabelIds: [main.id] } }); // steht im Ordner der Person
+      }
     });
+    if (mods.length) { gmailFetchAll_(mods); n += mods.length; }
   });
   // Gegenrichtung: unter „Geschlossen“ darf nichts liegen, was laut Tabelle wieder offen ist
   mine.forEach(ib => {
