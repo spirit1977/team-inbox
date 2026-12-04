@@ -54,7 +54,12 @@ async function refreshStatus() {
     // Ordner in Gmail sofort abgleichen und das Ergebnis anzeigen (hilft bei „Ordner fehlt“)
     const syncEl = document.getElementById('syncStatus');
     msg(syncEl, 'info', 'Team-Ordner in Gmail werden abgeglichen …');
+    let answered = false;
+    setTimeout(() => {
+      if (!answered) msg(syncEl, 'info', 'Der Abgleich dauert gerade länger – er läuft im Hintergrund weiter. Diese Seite einfach in ein, zwei Minuten neu laden.');
+    }, 45000);
     send({ type: 'sync', force: true }).then((r) => {
+      answered = true;
       if (r && r.ok && r.data && r.data.busy) {
         msg(syncEl, 'info', 'Gerade läuft schon ein Abgleich (z. B. aus Gmail). Bitte diese Seite in einer Minute neu laden.');
       } else if (r && r.ok) {

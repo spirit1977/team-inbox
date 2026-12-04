@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.74', '04.12.2026', 'Kein endloses „wird abgeglichen …“ mehr: hängende Anfragen werden abgebrochen und neu gestartet'],
   ['2.5.73', '04.12.2026', 'Mehrfach-Auswahl: Auswahllisten lassen sich wieder zuverlässig öffnen'],
   ['2.5.72', '04.12.2026', 'Mehrfach-Änderung meldet, wie viele Mails übersprungen wurden'],
   ['2.5.71', '04.12.2026', 'Abgleich: keine „zu viele gleichzeitige Anfragen“-Fehler mehr (nur ein Abgleich gleichzeitig, Wiederholung bei Überlast)'],

@@ -20,12 +20,15 @@ async function getWebAppUrl() {
   return { url: '', source: 'none' };
 }
 
-async function callApi(payload) {
+async function callApi(payload, timeoutMs) {
   const { url } = await getWebAppUrl();
   if (!url) {
     return { ok: false, error: 'NOT_CONFIGURED', message: 'Die Team-Inbox ist noch nicht eingerichtet. Bitte wende dich an deinen Admin.' };
   }
-  let res;
+  // Nie endlos warten: hängt eine Anfrage, blockiert sie sonst alle weiteren Abgleiche
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs || (payload && payload.action === 'sync' ? 330000 : 90000));
+  let res, text;
   try {
     res = await fetch(url, {
       method: 'POST',
@@ -33,11 +36,15 @@ async function callApi(payload) {
       redirect: 'follow',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(payload),
+      signal: ctrl.signal,
     });
+    text = await res.text();
   } catch (e) {
+    if (e && e.name === 'AbortError') return { ok: false, error: 'TIMEOUT', message: 'Die Team-Inbox antwortet gerade nicht (Zeitüberschreitung). Bitte gleich noch einmal versuchen.' };
     return { ok: false, error: 'NETWORK', message: 'Keine Verbindung zur Team-Inbox. Bist du online?' };
+  } finally {
+    clearTimeout(timer);
   }
-  const text = await res.text();
   try {
     return JSON.parse(text);
   } catch {
@@ -101,6 +108,7 @@ async function onConnected() {
 // Gmail-Ordner und -Filter der Person abgleichen – höchstens alle 4 Minuten (außer force)
 const SYNC_INTERVAL_MS = 4 * 60 * 1000;
 let syncRunning = null;
+let syncStartedAt = 0;
 
 let syncAgain = false; // während eines laufenden Abgleichs kam eine neue Änderung → danach nochmal
 
@@ -108,11 +116,13 @@ async function syncFolders(force, quick) {
   if (quick) return quickSync();
   const { lastSync = 0 } = await chrome.storage.local.get('lastSync');
   if (!force && Date.now() - lastSync < SYNC_INTERVAL_MS) return { ok: true, skipped: true };
+  if (syncRunning && Date.now() - syncStartedAt > 360000) syncRunning = null; // hängt → verwerfen
   if (syncRunning) {
     // Der laufende Abgleich kennt die neue Änderung evtl. noch nicht → direkt danach einen zweiten Durchgang
     if (force) syncAgain = true;
     return syncRunning;
   }
+  syncStartedAt = Date.now();
   await chrome.storage.local.set({ lastSync: Date.now() });
   syncRunning = callApi({ action: 'sync' }).then(async (r) => {
     // Läuft gerade schon ein Abgleich (z. B. in einem anderen Tab), das alte Ergebnis behalten
@@ -134,6 +144,7 @@ let quickRunning = null;
 let quickAgain = false;
 function quickSync() {
   // Läuft gerade ein voller Abgleich, danach nur kurz den schnellen nachschieben (statt eines zweiten vollen)
+  if (syncRunning && Date.now() - syncStartedAt > 360000) syncRunning = null; // hängt → verwerfen
   if (syncRunning) { quickAgain = true; return syncRunning; }
   if (quickRunning) { quickAgain = true; return quickRunning; }
   quickRunning = callApi({ action: 'sync', quick: true }).then(async (r) => {
