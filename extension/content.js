@@ -1352,6 +1352,7 @@
         const upd = { ...r };
         if (payload.assignee !== undefined) upd.assignee = payload.assignee;
         if (payload.status) upd.status = payload.status;
+        adjustFolderCounts(r, upd); // Zahlen links sofort mitziehen
         storeInList(upd);
       }
       decorateRows();
