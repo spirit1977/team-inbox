@@ -1275,14 +1275,15 @@
     }
     return ids;
   }
-  /** Ist gerade ein Team-Ordner geöffnet (z. B. „Team emoose/beeassist“)? */
-  function inTeamFolder() {
+  /** Welches Team-Postfach ist gerade als Ordner geöffnet (z. B. „Team emoose/beeassist“)? Sonst null. */
+  function folderInbox() {
     const m = location.hash.match(/#label\/([^/?]+)/);
-    if (!m) return false;
+    if (!m) return null;
     let name = '';
-    try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return false; }
-    return inboxes.some((i) => name === root + '/' + i.name || name.indexOf(root + '/' + i.name + '/') === 0);
+    try { name = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return null; }
+    return inboxes.find((i) => name === root + '/' + i.name || name.indexOf(root + '/' + i.name + '/') === 0) || null;
   }
+  function inTeamFolder() { return !!folderInbox(); }
 
   function renderBulkBar() {
     let ids = visibleHeading() ? [] : selectedThreadIds();
@@ -1325,12 +1326,13 @@
     if (bulkBusy) return;
     // Nur Personen anbieten, die in ALLEN Postfächern der ausgewählten Mails Mitglied sind
     let allowed = team;
-    const recs = ids.map((id) => listMap.get(id));
-    if (recs.every((r) => r && r.inbox)) {
-      for (const addr of new Set(recs.map((r) => r.inbox))) {
-        const ib = inboxOf(addr);
-        if (ib && ib.members.length) allowed = allowed.filter((t) => ib.members.includes(t.email));
-      }
+    // Postfächer der ausgewählten Mails: der geöffnete Team-Ordner und alle bekannten Mails
+    const addrs = new Set(ids.map((id) => listMap.get(id)).filter((r) => r && r.inbox).map((r) => r.inbox));
+    const fi = folderInbox();
+    if (fi) addrs.add(fi.address);
+    for (const addr of addrs) {
+      const ib = inboxOf(addr);
+      if (ib && ib.members.length) allowed = allowed.filter((t) => ib.members.includes(t.email));
     }
     const sig = ids.join(',') + '|' + allowed.map((t) => t.email).join(',') + '|' + me;
     if (bar.dataset.sig === sig) return;

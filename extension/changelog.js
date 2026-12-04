@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.67', '04.12.2026', 'Mehrfach-Auswahl bietet nur Mitglieder des geöffneten Postfachs an'],
   ['2.5.66', '04.12.2026', 'Keine eigene Zahl mehr am Postfach-Ordner (nur noch bei Meine/Kollegen); Zahlen passen sich bei Mehrfach-Änderung sofort an'],
   ['2.5.65', '04.12.2026', 'Mehrfach-Änderungen deutlich schneller (alles in einem Schritt)'],
   ['2.5.64', '04.12.2026', 'Auf-/Zuklappen: schneller und genauer'],
