@@ -1313,6 +1313,8 @@
     if (!bar) {
       bar = document.createElement('div');
       bar.id = 'ti-bulk';
+      // Klicks in unserer Leiste nicht an Gmail weitergeben (Gmail würde sonst die Auswahlliste sofort wieder schließen)
+      for (const type of ['mousedown', 'mouseup', 'click', 'keydown', 'keyup']) bar.addEventListener(type, (e) => e.stopPropagation());
     }
     // Oben in Gmails Werkzeugleiste (neben Archivieren, Löschen …); sonst schwebend unten
     if (bar.parentNode !== document.body) document.body.appendChild(bar);
@@ -1340,6 +1342,8 @@
       bar.style.top = '';
     }
     if (bulkBusy) return;
+    // während man gerade eine Auswahlliste bedient, nichts neu aufbauen (sonst klappt sie zu)
+    if (bar.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
     // Nur Personen anbieten, die in ALLEN Postfächern der ausgewählten Mails Mitglied sind
     let allowed = team;
     // Postfächer der ausgewählten Mails: der geöffnete Team-Ordner und alle bekannten Mails
