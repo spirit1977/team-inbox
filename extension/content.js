@@ -1119,19 +1119,52 @@
    * Reagiert nur, wenn sich das ändert – von Hand auf- oder zugeklappte Ordner bleiben bis dahin, wie sie sind.
    */
   const foldState = {};
+  /** Ist der Ordner gerade aufgeklappt? = Unterordner (z. B. „…/Meine“) sind links sichtbar. */
+  function childrenVisible(path) {
+    return [...document.querySelectorAll('a[href*="#label/"]')].some((x) => {
+      if (x.offsetParent === null) return false;
+      try { return decodeURIComponent(x.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')).indexOf(path + '/') === 0; } catch (e) { return false; }
+    });
+  }
+  /** Gmails kleiner Pfeil links neben dem Ordnernamen. */
+  function foldArrow(a) {
+    const lr = a.getBoundingClientRect();
+    let el = a;
+    for (let i = 0; i < 6 && el; i++, el = el.parentElement) {
+      const cands = [...el.querySelectorAll('[aria-expanded], [role="button"], .TH, [class*="aih"], [class*="aii"]')].filter((c) => {
+        if (c.contains(a) || a.contains(c) || c.closest('.ti-navcount')) return false;
+        const r = c.getBoundingClientRect();
+        return r.width > 0 && r.width < 40 && r.height > 0 && r.right <= lr.left + 2 && Math.abs((r.top + r.bottom) / 2 - (lr.top + lr.bottom) / 2) < 14;
+      });
+      if (cands.length) return cands.sort((x, y) => y.getBoundingClientRect().right - x.getBoundingClientRect().right)[0];
+    }
+    return null;
+  }
+  /**
+   * Postfach-Ordner links automatisch auf- bzw. zuklappen: aufgeklappt, wenn es dort ungelesene Mails gibt, sonst zu.
+   * Reagiert nur, wenn sich das ändert – von Hand auf- oder zugeklappte Ordner bleiben bis dahin, wie sie sind.
+   */
   function autoFold(a, path) {
-    const row = a.closest('.aim') || a.closest('[role="treeitem"]') || a.parentElement;
-    if (!row) return;
-    const toggle = row.querySelector('[aria-expanded]') || (row.matches('[aria-expanded]') ? row : null);
-    if (!toggle) return;
-    // Gmails eigene Zahl (ungelesen) – unsere graue „(n)“ zählt nicht
-    const own = [...row.querySelectorAll('.bsU, [class*="bsU"]')].map((x) => x.textContent.trim()).find((t) => /^\d+$/.test(t));
-    const want = own && Number(own) > 0 ? 'open' : 'closed';
+    // Gmails eigene Zahl (ungelesen) steht in derselben Zeile; unsere graue „(n)“ zählt nicht
+    const lr = a.getBoundingClientRect();
+    let unread = 0;
+    let el = a;
+    for (let i = 0; i < 6 && el && !unread; i++, el = el.parentElement) {
+      for (const c of el.querySelectorAll('*')) {
+        if (c.childElementCount || c.closest('.ti-navcount') || c === a) continue;
+        const t = c.textContent.trim();
+        if (!/^\d+$/.test(t)) continue;
+        const r = c.getBoundingClientRect();
+        if (r.width > 0 && Math.abs((r.top + r.bottom) / 2 - (lr.top + lr.bottom) / 2) < 12 && r.left > lr.left) { unread = Number(t); break; }
+      }
+    }
+    const want = unread > 0 ? 'open' : 'closed';
     if (foldState[path] === want) return;
+    const arrow = foldArrow(a);
+    if (!arrow) return;
     foldState[path] = want;
-    const isOpen = toggle.getAttribute('aria-expanded') === 'true';
-    if ((want === 'open') !== isOpen) {
-      for (const type of ['mousedown', 'mouseup', 'click']) toggle.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    if ((want === 'open') !== childrenVisible(path)) {
+      for (const type of ['mousedown', 'mouseup', 'click']) arrow.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
   }
 
