@@ -1589,7 +1589,7 @@ function bulk_(req, me) {
     items.forEach(it => { if (inboxed.indexOf(it.id) < 0) inboxed.push(it.id); });
     props.setProperty('ti_inboxed', JSON.stringify(inboxed));
   });
-  return { records: records };
+  return { records: records, skipped: ids.length - items.length };
 }
 
 /** Viele Gmail-Anfragen gleichzeitig senden (statt nacheinander). Antwort je Anfrage als Objekt, bei Fehler null. */

@@ -1390,6 +1390,7 @@
           if (list.length > 100) msgEl.textContent = `${label} … (${Math.min(i + 100, list.length)} von ${list.length})`;
           const part = await api('bulk', { threadIds: list.slice(i, i + 100), ...payload });
           data.records.push(...(part.records || []));
+          data.skipped = (data.skipped || 0) + (part.skipped || 0);
         }
         (data.records || []).forEach((r) => {
           // Notizen hat der schnelle Weg nicht mitgeschickt → die bekannten behalten
@@ -1400,7 +1401,8 @@
         decorateRows();
         requestSync(true, true);
         setTimeout(refreshGmailList, 300); // Mails sind im eigenen Postfach schon umsortiert → Liste neu laden
-        msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert`;
+        msgEl.textContent = `✓ ${(data.records || []).length} Mail(s) aktualisiert` +
+          (data.skipped ? ` – ${data.skipped} übersprungen (nicht aus einem Team-Postfach oder Person nicht im Postfach)` : '');
       } catch (e) {
         msgEl.textContent = '⚠ ' + e.message;
       }
