@@ -1303,6 +1303,17 @@ function reconcileMain_(mine) {
   readTable_(SHEETS.assign).rows.forEach(r => { byKey[String(r.key)] = r; });
   const all = Gmail.Users.Labels.list('me').labels || [];
   let fresh = 0, n = 0;
+  // Kennungen fehlender Unterhaltungen gleichzeitig nachschlagen (bis zu 500 pro Abgleich)
+  const prefetch = (ids) => {
+    const need = ids.filter(id => !keys[id]).slice(0, 500);
+    if (!need.length) return;
+    const res = gmailFetchAll_(need.map(id => ({ url: 'threads/' + encodeURIComponent(id) + '?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Message-Id' })));
+    need.forEach((id, i) => {
+      const m = res[i] && res[i].messages && res[i].messages[0];
+      const h = m && ((m.payload && m.payload.headers) || []).find(x => String(x.name).toLowerCase() === 'message-id');
+      keys[id] = h ? String(h.value).replace(/^\s*</, '').replace(/>\s*$/, '').trim() : ('thread:' + id);
+    });
+  };
   mine.forEach(ib => {
     const main = all.find(l => l.name === inboxLabelName_(ib));
     if (!main) return;
@@ -1312,6 +1323,7 @@ function reconcileMain_(mine) {
       threads = threads.concat((res && res.threads) || []);
       pageToken = res && res.nextPageToken;
     } while (pageToken && threads.length < 500);
+    tryIt_(() => prefetch(threads.map(x => x.id)));
     threads.forEach(x => {
       let key = keys[x.id];
       if (!key) {
@@ -1344,6 +1356,7 @@ function reconcileMain_(mine) {
     const closed = all.find(l => l.name === inboxLabelName_(ib) + '/Geschlossen');
     if (!closed) return;
     const res = tryIt_(() => Gmail.Users.Threads.list('me', { labelIds: [closed.id], maxResults: 100 }));
+    tryIt_(() => prefetch(((res && res.threads) || []).map(x => x.id)));
     ((res && res.threads) || []).forEach(x => {
       let key = keys[x.id];
       if (!key) {
