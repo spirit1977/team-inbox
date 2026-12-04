@@ -270,9 +270,17 @@ function route_(req) {
     case 'presence':
       return { others: presence_(me, req) };
 
-    case 'sync':
-      if (!req.quick && isAdmin_(me)) tryIt_(backupDaily_, e => console.warn('Sicherung: ' + e.message));
-      return sync_(me, !!req.quick);
+    case 'sync': {
+      // Nie zwei Abgleiche gleichzeitig für dieselbe Person – sonst meldet Gmail „zu viele gleichzeitige Anfragen“
+      const lock = LockService.getUserLock();
+      if (!lock.tryLock(req.quick ? 2000 : 20000)) return { skipped: true, busy: true };
+      try {
+        if (!req.quick && isAdmin_(me)) tryIt_(backupDaily_, e => console.warn('Sicherung: ' + e.message));
+        return sync_(me, !!req.quick);
+      } finally {
+        lock.releaseLock();
+      }
+    }
 
     // ----- nur Admin
     case 'adminLoad':
@@ -617,7 +625,7 @@ function sync_(me, quick) {
   const report = { added: [], removed: [], assigned: 0, errors: [] };
   const warn = label => e => { console.warn(label + ': ' + (e && e.message)); report.errors.push(label + ': ' + (e && e.message)); };
 
-  let labels = Gmail.Users.Labels.list('me').labels || [];
+  let labels = gmailRetry_(() => Gmail.Users.Labels.list('me').labels) || [];
 
   // Hauptordner wurde in den Optionen umbenannt → alle eigenen Ordner mitnehmen (Mails und Filter bleiben erhalten)
   const prevRoot = props.getProperty('ti_root') || 'Team';
@@ -629,7 +637,7 @@ function sync_(me, quick) {
     labels = Gmail.Users.Labels.list('me').labels || [];
   }
   props.setProperty('ti_root', LABEL_PARENT);
-  const filters = quick ? [] : ((Gmail.Users.Settings.Filters.list('me').filter) || []);
+  const filters = quick ? [] : (gmailRetry_(() => Gmail.Users.Settings.Filters.list('me').filter) || []);
 
   const findLabel = (name, id) => labels.find(l => (id && l.id === id) || l.name === name);
   // Reine Übersichts-Ordner (Mir zugewiesen, Zugewiesen/<Person>) links anzeigen, an der Mail selbst aber
@@ -1348,7 +1356,7 @@ function fixClosedInMain_(mine) {
 function reconcileMain_(mine) {
   if (!mine.length) return 0;
   const cache = CacheService.getUserCache();
-  const keys = JSON.parse(cache.get('ti_tkeys') || '{}'); // Thread-ID → Mail-Kennung
+  const keys = JSON.parse(cache.get('ti_tkeys2') || '{}'); // Thread-ID → Mail-Kennung
   const byKey = {};
   readTable_(SHEETS.assign).rows.forEach(r => { byKey[String(r.key)] = r; });
   const all = Gmail.Users.Labels.list('me').labels || [];
@@ -1359,6 +1367,7 @@ function reconcileMain_(mine) {
     if (!need.length) return;
     const res = gmailFetchAll_(need.map(id => ({ url: 'threads/' + encodeURIComponent(id) + '?format=metadata&metadataHeaders=Message-ID&metadataHeaders=Message-Id' })));
     need.forEach((id, i) => {
+      if (!res[i]) return; // Abfrage fehlgeschlagen → beim nächsten Mal erneut versuchen
       const m = res[i] && res[i].messages && res[i].messages[0];
       const h = m && ((m.payload && m.payload.headers) || []).find(x => String(x.name).toLowerCase() === 'message-id');
       keys[id] = h ? String(h.value).replace(/^\s*</, '').replace(/>\s*$/, '').trim() : ('thread:' + id);
@@ -1431,7 +1440,7 @@ function reconcileMain_(mine) {
   // Zwischenspeicher klein halten
   const ids = Object.keys(keys);
   if (ids.length > 3000) ids.slice(0, ids.length - 3000).forEach(id => delete keys[id]);
-  tryIt_(() => cache.put('ti_tkeys', JSON.stringify(keys), 21600));
+  tryIt_(() => cache.put('ti_tkeys2', JSON.stringify(keys), 21600));
   return n;
 }
 
@@ -1587,20 +1596,42 @@ function bulk_(req, me) {
 function gmailFetchAll_(reqs) {
   if (!reqs.length) return [];
   const token = ScriptApp.getOAuthToken();
-  const out = [];
-  for (let i = 0; i < reqs.length; i += 50) {
-    const chunk = reqs.slice(i, i + 50).map(r => ({
-      url: 'https://gmail.googleapis.com/gmail/v1/users/me/' + r.url,
-      method: r.method || 'get',
-      contentType: 'application/json',
-      payload: r.payload ? JSON.stringify(r.payload) : undefined,
-      headers: { Authorization: 'Bearer ' + token },
-      muteHttpExceptions: true,
-    }));
-    const res = UrlFetchApp.fetchAll(chunk);
-    res.forEach(x => out.push(x.getResponseCode() < 300 ? tryIt_(() => JSON.parse(x.getContentText() || '{}')) : null));
+  const out = new Array(reqs.length).fill(null);
+  const build = r => ({
+    url: 'https://gmail.googleapis.com/gmail/v1/users/me/' + r.url,
+    method: r.method || 'get',
+    contentType: 'application/json',
+    payload: r.payload ? JSON.stringify(r.payload) : undefined,
+    headers: { Authorization: 'Bearer ' + token },
+    muteHttpExceptions: true,
+  });
+  // Gmail erlaubt nur wenige gleichzeitige Anfragen pro Person → Pakete zu 8, bei Überlast kurz warten und wiederholen
+  let todo = reqs.map((r, i) => i);
+  for (let attempt = 0; attempt < 4 && todo.length; attempt++) {
+    if (attempt) Utilities.sleep(800 * attempt);
+    const retry = [];
+    for (let i = 0; i < todo.length; i += 8) {
+      const idx = todo.slice(i, i + 8);
+      const res = UrlFetchApp.fetchAll(idx.map(k => build(reqs[k])));
+      res.forEach((x, j) => {
+        const code = x.getResponseCode();
+        if (code < 300) out[idx[j]] = tryIt_(() => JSON.parse(x.getContentText() || '{}')) || {};
+        else if (code === 429 || code === 403 || code >= 500) retry.push(idx[j]);
+      });
+    }
+    todo = retry;
   }
   return out;
+}
+
+/** Gmail-Aufruf mit Wiederholung, falls Gmail kurz „zu viele Anfragen“ meldet. */
+function gmailRetry_(fn) {
+  for (let i = 0; i < 4; i++) {
+    try { return fn(); } catch (e) {
+      if (!/concurrent|rate limit|too many|limit überschritten|quota/i.test(String(e && e.message)) || i === 3) throw e;
+      Utilities.sleep(700 * (i + 1));
+    }
+  }
 }
 
 /** Status sofort in MEINEM Postfach umsetzen: Geschlossen → raus aus Posteingang/Ordnern, rein in „Geschlossen“. */

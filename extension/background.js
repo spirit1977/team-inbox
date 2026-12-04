@@ -115,7 +115,8 @@ async function syncFolders(force, quick) {
   }
   await chrome.storage.local.set({ lastSync: Date.now() });
   syncRunning = callApi({ action: 'sync' }).then(async (r) => {
-    await chrome.storage.local.set({ lastSyncResult: r });
+    // Läuft gerade schon ein Abgleich (z. B. in einem anderen Tab), das alte Ergebnis behalten
+    if (!(r && r.ok && r.data && r.data.busy)) await chrome.storage.local.set({ lastSyncResult: r });
     return r;
   }).finally(() => {
     syncRunning = null;
@@ -136,7 +137,7 @@ function quickSync() {
   if (syncRunning) { quickAgain = true; return syncRunning; }
   if (quickRunning) { quickAgain = true; return quickRunning; }
   quickRunning = callApi({ action: 'sync', quick: true }).then(async (r) => {
-    if (r && r.ok) {
+    if (r && r.ok && !(r.data && r.data.busy)) {
       // Ergebnis mit dem letzten vollen Abgleich zusammenführen (z. B. „Senden als“-Status bleibt erhalten)
       const { lastSyncResult } = await chrome.storage.local.get('lastSyncResult');
       const prev = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data) || {};

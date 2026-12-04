@@ -55,7 +55,9 @@ async function refreshStatus() {
     const syncEl = document.getElementById('syncStatus');
     msg(syncEl, 'info', 'Team-Ordner in Gmail werden abgeglichen …');
     send({ type: 'sync', force: true }).then((r) => {
-      if (r && r.ok) {
+      if (r && r.ok && r.data && r.data.busy) {
+        msg(syncEl, 'info', 'Gerade läuft schon ein Abgleich (z. B. aus Gmail). Bitte diese Seite in einer Minute neu laden.');
+      } else if (r && r.ok) {
         const names = (r.data && r.data.inboxes) || [];
         const missing = ((r.data && r.data.sendAs) || []).filter((x) => !x.ok).map((x) => x.address);
         const hasErr = !!(r.data && r.data.errors && r.data.errors.length);
