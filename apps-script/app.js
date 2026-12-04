@@ -1145,9 +1145,11 @@ function reopenOnCustomerReply_(me, mine, lastSync) {
  */
 function applyStatusChanges_(mine, lastSync) {
   if (!lastSync) return 0; // beim allerersten Abgleich nichts nachholen
+  // Die neuesten zuerst und höchstens 60 pro Durchgang (der Rest wird über den Abgleich des Hauptordners nachgeholt)
   const changed = readTable_(SHEETS.assign).rows
     .filter(r => r.statusAt instanceof Date && r.statusAt.getTime() >= lastSync)
-    .slice(0, 200);
+    .sort((x, y) => y.statusAt.getTime() - x.statusAt.getTime())
+    .slice(0, 60);
   let n = 0;
   changed.forEach(r => {
     const key = String(r.key);
