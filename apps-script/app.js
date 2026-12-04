@@ -712,10 +712,23 @@ function sync_(me, quick) {
 
     let filterId = prev.filterId;
     if (!same) {
-      if (existing) tryIt_(() => Gmail.Users.Settings.Filters.remove('me', existing.id));
       const action = { addLabelIds: [label.id] };
       if (removeIds.length) action.removeLabelIds = removeIds;
-      filterId = Gmail.Users.Settings.Filters.create({ criteria: { query: query }, action: action }, 'me').id;
+      // Gibt es genau diesen Filter schon (z. B. nach einem Umbau oder doppelt angelegt)? Dann den übernehmen.
+      const twin = filters.find(f => f.criteria && f.criteria.query === query && f.action &&
+        JSON.stringify(f.action.addLabelIds || []) === JSON.stringify(action.addLabelIds) &&
+        JSON.stringify(f.action.removeLabelIds || []) === JSON.stringify(action.removeLabelIds || []));
+      if (twin) {
+        filterId = twin.id;
+      } else {
+        if (existing) tryIt_(() => Gmail.Users.Settings.Filters.remove('me', existing.id));
+        // Alte Filter für dieselbe Adresse (andere Einstellungen) entfernen, damit nichts doppelt greift
+        filters.filter(f => f.criteria && f.criteria.query === query && (!existing || f.id !== existing.id))
+          .forEach(f => tryIt_(() => Gmail.Users.Settings.Filters.remove('me', f.id)));
+        const created = tryIt_(() => Gmail.Users.Settings.Filters.create({ criteria: { query: query }, action: action }, 'me'),
+          e => console.warn('Filter: ' + e.message));
+        if (created) filterId = created.id;
+      }
     }
 
     if (!prev.filterId) {
