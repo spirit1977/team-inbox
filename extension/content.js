@@ -1195,8 +1195,13 @@
         (ibName && parts.length === 4 && parts[2] === 'Kollegen') ||
         (parts.length === 3 && parts[1] === 'Zugewiesen');
       if (!isInbox && !isPerson) continue;
-      if (isInbox) autoFold(a, path);
-      if (isInbox && !folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
+      if (isInbox) {
+        // Postfach-Ordner: keine eigene Zahl (Gmail zeigt Ungelesene links und die Gesamtzahl oben rechts)
+        autoFold(a, path);
+        const old = a.querySelector('.ti-navcount');
+        if (old) old.remove();
+        continue;
+      }
       const n = counts[path] || 0;
       let badge = a.querySelector('.ti-navcount');
       if (!badge) {
