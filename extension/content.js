@@ -1285,8 +1285,24 @@
   }
   function inTeamFolder() { return !!folderInbox(); }
 
+  /** Hat man in Gmail „Alle … Konversationen in … auswählen“ geklickt? Dann die Gesamtzahl, sonst 0. */
+  function allSelectedCount() {
+    if (!folderInbox()) return 0;
+    for (const el of document.querySelectorAll('div[role="main"] span, div[role="main"] div')) {
+      if (el.childElementCount > 3) continue;
+      const m = el.textContent.match(/^\s*(?:Alle|All)\s+(\d+)\s+(?:Konversationen|conversations)\b.*(?:ausgewählt|are selected)/i);
+      if (m && el.offsetParent !== null) return Number(m[1]);
+    }
+    return 0;
+  }
+  function currentFolderLabel() {
+    const m = location.hash.match(/#label\/([^/?]+)/);
+    try { return m ? decodeURIComponent(m[1].replace(/\+/g, ' ')) : ''; } catch (e) { return ''; }
+  }
+
   function renderBulkBar() {
     let ids = visibleHeading() ? [] : selectedThreadIds();
+    const allCount = ids.length ? allSelectedCount() : 0;
     // Nur für Team-Mails: im Team-Ordner, oder wenn alle angehakten Mails bekannte Team-Mails sind
     if (ids.length && !inTeamFolder()) {
       const recs = ids.map((id) => listMap.get(id));
@@ -1334,11 +1350,11 @@
       const ib = inboxOf(addr);
       if (ib && ib.members.length) allowed = allowed.filter((t) => ib.members.includes(t.email));
     }
-    const sig = ids.join(',') + '|' + allowed.map((t) => t.email).join(',') + '|' + me;
+    const sig = ids.join(',') + '|' + allCount + '|' + allowed.map((t) => t.email).join(',') + '|' + me;
     if (bar.dataset.sig === sig) return;
     bar.dataset.sig = sig;
     const people = [...allowed].sort((a, b) => (a.email === me ? -1 : b.email === me ? 1 : (a.name || a.email).localeCompare(b.name || b.email)));
-    bar.innerHTML = `<span class="ti-bulk-n">${ids.length} ausgewählt:</span>
+    bar.innerHTML = `<span class="ti-bulk-n">${allCount || ids.length} ausgewählt:</span>
       <select class="ti-bulk-assign" aria-label="Zuständig für alle ausgewählten"><option value="">Zuweisen an …</option>
         ${people.map((t) => `<option value="${esc(t.email)}">${esc(t.email === me ? (t.name || t.email) + ' (ich)' : (t.name || t.email))}</option>`).join('')}
         <option value="-">Niemand (Zuweisung aufheben)</option></select>
@@ -1346,8 +1362,12 @@
         ${STATUSES.map((x) => `<option value="${x.id}">${x.label}</option>`).join('')}</select>
       <span class="ti-bulk-msg"></span>`;
     const run = async (payload, label) => {
-      const list = selectedThreadIds();
+      let list = selectedThreadIds();
       if (!list.length) return;
+      // „Alle … Konversationen“ ausgewählt → alle Mails des Ordners holen, nicht nur die sichtbaren
+      if (allSelectedCount()) {
+        try { list = (await api('folderThreads', { label: currentFolderLabel() })).threadIds || list; } catch (e) { /* dann nur die sichtbaren */ }
+      }
       bulkBusy = true;
       const msgEl = bar.querySelector('.ti-bulk-msg');
       bar.querySelectorAll('select').forEach((x) => { x.disabled = true; });

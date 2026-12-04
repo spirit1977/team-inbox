@@ -228,6 +228,19 @@ function route_(req) {
     case 'bulk':
       return bulk_(req, me);
 
+    case 'folderThreads': {
+      // alle Unterhaltungen eines Team-Ordners (für „Alle … Konversationen auswählen“ in Gmail)
+      const l = (Gmail.Users.Labels.list('me').labels || []).find(x => x.name === String(req.label || ''));
+      if (!l) return { threadIds: [] };
+      let ids = [], pageToken;
+      do {
+        const res = Gmail.Users.Threads.list('me', { labelIds: [l.id], maxResults: 500, pageToken: pageToken });
+        ids = ids.concat(((res && res.threads) || []).map(t => t.id));
+        pageToken = res && res.nextPageToken;
+      } while (pageToken && ids.length < 2000);
+      return { threadIds: ids };
+    }
+
     case 'addNote': {
       const text = String(req.text || '').trim();
       if (!text) throw new Error('Die Notiz ist leer.');
