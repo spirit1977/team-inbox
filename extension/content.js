@@ -1114,6 +1114,27 @@
    * Personen-Ordner links (Team/<Postfach>/<Person>): in Klammern, wie viele Mails dort offen liegen, z. B. „Mark (3)“.
    * Die fette Zahl rechts daneben ist Gmails eigene Zahl der ungelesenen.
    */
+  /**
+   * Postfach-Ordner links automatisch auf- bzw. zuklappen: aufgeklappt, wenn es dort ungelesene Mails gibt, sonst zu.
+   * Reagiert nur, wenn sich das ändert – von Hand auf- oder zugeklappte Ordner bleiben bis dahin, wie sie sind.
+   */
+  const foldState = {};
+  function autoFold(a, path) {
+    const row = a.closest('.aim') || a.closest('[role="treeitem"]') || a.parentElement;
+    if (!row) return;
+    const toggle = row.querySelector('[aria-expanded]') || (row.matches('[aria-expanded]') ? row : null);
+    if (!toggle) return;
+    // Gmails eigene Zahl (ungelesen) – unsere graue „(n)“ zählt nicht
+    const own = [...row.querySelectorAll('.bsU, [class*="bsU"]')].map((x) => x.textContent.trim()).find((t) => /^\d+$/.test(t));
+    const want = own && Number(own) > 0 ? 'open' : 'closed';
+    if (foldState[path] === want) return;
+    foldState[path] = want;
+    const isOpen = toggle.getAttribute('aria-expanded') === 'true';
+    if ((want === 'open') !== isOpen) {
+      for (const type of ['mousedown', 'mouseup', 'click']) toggle.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+    }
+  }
+
   function decorateNav() {
     const links = [...document.querySelectorAll('a[href*="#label/"]')];
     if (!links.length) return;
@@ -1140,6 +1161,7 @@
         (ibName && parts.length === 4 && parts[2] === 'Kollegen') ||
         (parts.length === 3 && parts[1] === 'Zugewiesen');
       if (!isInbox && !isPerson) continue;
+      if (isInbox) autoFold(a, path);
       if (isInbox && !folderCounts) continue; // Postfach-Zahl kommt nur vom Abgleich
       const n = counts[path] || 0;
       let badge = a.querySelector('.ti-navcount');

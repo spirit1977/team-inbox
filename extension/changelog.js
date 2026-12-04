@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.62', '04.12.2026', 'Postfach-Ordner klappen automatisch zu, wenn es nichts Ungelesenes gibt'],
   ['2.5.61', '03.12.2026', 'Mehrfach-Auswahl nur noch bei Team-Mails'],
   ['2.5.60', '03.12.2026', 'Team-Inbox erscheint nur noch bei Mails aus eingerichteten Team-Postfächern'],
   ['2.5.59', '03.12.2026', 'Kundenantwort öffnet geschlossene Mails in Sekunden wieder; Geschlossene bei allen als gelesen'],
