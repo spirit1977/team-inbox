@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.80', '05.12.2026', 'Ordner „Meine“ entfällt – eigene Mails liegen im Posteingang'],
   ['2.5.79', '05.12.2026', 'Postfach-Ordner zeigen die Zahl offener Mails zuverlässig an'],
   ['2.5.78', '05.12.2026', 'Postfach-Ordner springen nicht mehr ständig auf und zu'],
   ['2.5.77', '05.12.2026', 'Postfach-Ordner mit ungelesenen Mails klappen zuverlässig auf'],

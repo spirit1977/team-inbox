@@ -893,7 +893,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
       if (ib) { r.inbox = ib.address; repairs.push(r); }
     }
     const person = personLabelOf_(r, inboxes, me);
-    (wanted[person] = wanted[person] || {})[id] = t;
+    if (person) (wanted[person] = wanted[person] || {})[id] = t;
     if (r.inbox) assignedThreads[id] = { thread: t, inbox: String(r.inbox), key: String(r.key) };
     if (String(r.assignee).toLowerCase() === me) inboxWanted[id] = t;
   });
@@ -912,13 +912,8 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   // Für jedes Mitglied meiner Postfächer gibt es den Personen-Ordner immer (auch leer) –
   // so muss Gmail bei einer Zuweisung keinen neuen Ordner anzeigen, das wäre langsam
   const keep = {};
-  // „Meine“ gibt es je Postfach immer (schnell beim Übernehmen); Kollegen-Ordner nur, wenn dort etwas liegt
-  const keepNames = inboxes.filter(ib => ib.members.indexOf(me) >= 0).map(ib => inboxLabelName_(ib) + '/Meine');
-  keepNames.forEach(n => {
-    keep[n] = true;
-    names[n] = true;
-    if (!labels.some(l => l.name === n)) tryIt_(() => ensureLabel(n));
-  });
+  // „Meine“ gibt es nicht mehr (eigene Mails liegen im Posteingang) → alte „…/Meine“-Ordner werden unten entfernt;
+  // Kollegen-Ordner nur, wenn dort etwas liegt
   // „Team/Mir zugewiesen“ gibt es nicht mehr – steht schon unter den einzelnen Postfächern
   labels.filter(l => l.name === LABEL_ASSIGNED).forEach(l => tryIt_(() => Gmail.Users.Labels.remove('me', l.id)));
   const anyWanted = Object.keys(wanted).some(n => Object.keys(wanted[n]).length);
@@ -1261,12 +1256,14 @@ function applyAssignmentNow_(me, threadId, record) {
   }
   if (teamLabel) teamLabel.removeFromThread(t);
   const name = personLabelOf_(record, inboxes, me);
-  const parts = name.split('/');
-  for (let i = 1; i <= parts.length; i++) {
-    const n = parts.slice(0, i).join('/');
-    if (!GmailApp.getUserLabelByName(n)) GmailApp.createLabel(n);
+  if (name) {
+    const parts = name.split('/');
+    for (let i = 1; i <= parts.length; i++) {
+      const n = parts.slice(0, i).join('/');
+      if (!GmailApp.getUserLabelByName(n)) GmailApp.createLabel(n);
+    }
+    GmailApp.getUserLabelByName(name).addToThread(t);
   }
-  GmailApp.getUserLabelByName(name).addToThread(t);
   if (String(record.assignee).toLowerCase() === me && !t.isInInbox()) {
     t.moveToInbox();
     const props = PropertiesService.getUserProperties();
@@ -1574,7 +1571,8 @@ function bulk_(req, me) {
       if (!who) { if (mainId) add.push(mainId); }
       else {
         if (mainId) remove.push(mainId);
-        const pid = idOf(personLabelOf_({ assignee: who, inbox: it.inbox }, inboxes, me), true);
+        const pl = personLabelOf_({ assignee: who, inbox: it.inbox }, inboxes, me);
+        const pid = pl && idOf(pl, true);
         if (pid) add.push(pid);
         if (who === me) add.push('INBOX');
         else remove.push('UNREAD'); // übernimmt ein Kollege → bei mir als gelesen
@@ -1653,7 +1651,8 @@ function applyStatusNow_(me, threadId, record) {
     const closed = closedLabel_(ib, false);
     if (closed) closed.removeFromThread(t);
     if (!record.assignee && teamLabel) teamLabel.addToThread(t);
-    if (record.assignee) { const p = GmailApp.getUserLabelByName(personLabelOf_(record, inboxes, me)); if (p) p.addToThread(t); }
+    const pl = record.assignee && personLabelOf_(record, inboxes, me);
+    if (pl) { const p = GmailApp.getUserLabelByName(pl); if (p) p.addToThread(t); }
   }
 }
 
@@ -1680,13 +1679,15 @@ function addInboxCounts_(mine, report) {
 
 /**
  * Ordner für eine zugewiesene Mail – aus Sicht von „me“:
- * „Team/<Postfach>/Meine“ oder „Team/<Postfach>/Kollegen/<Name>“ (persönliche Mails: „Team/Zugewiesen/<Name>“).
+ * „Team/<Postfach>/Kollegen/<Name>“ (eigene: kein Ordner, nur Posteingang) (persönliche Mails: „Team/Zugewiesen/<Name>“).
  */
 function personLabelOf_(record, inboxes, me) {
   const who = String(record.assignee || '').toLowerCase();
   const ib = inboxes.find(i => i.address === String(record.inbox || ''));
   if (!ib) return LABEL_BY_PERSON + '/' + labelNameOf_(who);
-  return inboxLabelName_(ib) + (who === String(me || '').toLowerCase() ? '/Meine' : '/Kollegen/' + labelNameOf_(who));
+  // Eigene Mails brauchen keinen Ordner – sie liegen ohnehin im eigenen Posteingang
+  if (who === String(me || '').toLowerCase()) return '';
+  return inboxLabelName_(ib) + '/Kollegen/' + labelNameOf_(who);
 }
 
 function isPersonLabel_(name, inboxes) {
@@ -1889,7 +1890,7 @@ function sendWelcome_(to, ib, me, webAppUrl) {
   }
 
   lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen offenen Mails an ' + ib.address + ', die noch niemand übernommen hat.');
-  lines.push('Was dir zugewiesen ist, steht unter „Team/Meine“ (und in deinem Posteingang), was Kollegen offen haben unter „Team/Kollegen“.');
+  lines.push('Was dir zugewiesen ist, liegt in deinem Posteingang, was Kollegen offen haben unter „<Postfach>/Kollegen“.');
   lines.push('Mails, die dir zugewiesen werden, landen außerdem in deinem Posteingang.', '');
   lines.push('Damit deine Antworten an Kunden von ' + ib.address + ' kommen, zeigt dir die Team-Inbox in Gmail einen kurzen Hinweis zum Einrichten – einfach den Schritten dort folgen.', '');
 

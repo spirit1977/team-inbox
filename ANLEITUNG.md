@@ -31,7 +31,7 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
       Über die Gmail-Suche und den Reiter „Geschlossen“ in der Übersicht findet man sie weiterhin.
 - **Ordner links in Gmail:**
   - **Team/Info**, **Team/Fulfillment** …: Mails an das Postfach, die noch niemand übernommen hat
-    - **Meine**: was dir in diesem Postfach zugewiesen ist (liegt außerdem in deinem Posteingang)
+    - Was **dir** zugewiesen ist, liegt einfach in deinem Posteingang (kein eigener Ordner)
     - **Kollegen/<Name>**: was Kollegen in diesem Postfach offen haben – zum Übernehmen, z. B. bei Urlaub (nur sichtbar, wenn dort etwas liegt)
     - **Geschlossen**: erledigte Mails
 - **Senden & schließen:** Im Antwortfenster steht neben „Senden“ der Knopf **„Senden & schließen“**. Er schickt die Antwort und

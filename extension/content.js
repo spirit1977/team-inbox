@@ -223,7 +223,8 @@
     email = String(email || '').toLowerCase();
     const who = (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
     if (!ib) return root + '/Zugewiesen/' + who;
-    return root + '/' + ib.name + (email === me ? '/Meine' : '/Kollegen/' + who);
+    if (email === me) return ''; // eigene Mails: kein Ordner, nur Posteingang
+    return root + '/' + ib.name + '/Kollegen/' + who;
   }
   function adjustFolderCounts(before, after) {
     if (!folderCounts) return;
@@ -1227,7 +1228,7 @@
         if (seen.has(r.key) || !r.assignee || statusOf(r) === 'geschlossen') continue;
         seen.add(r.key);
         const k = personFolder(r.assignee, inboxOf(r.inbox));
-        counts[k] = (counts[k] || 0) + 1;
+        if (k) counts[k] = (counts[k] || 0) + 1;
       }
     }
     for (const a of links) {
