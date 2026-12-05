@@ -1221,11 +1221,8 @@
         (parts.length === 3 && parts[1] === 'Zugewiesen');
       if (!isInbox && !isPerson) continue;
       if (isInbox) {
-        // Postfach-Ordner: keine eigene Zahl (Gmail zeigt Ungelesene links und die Gesamtzahl oben rechts)
         autoFold(a, path);
-        const old = a.querySelector('.ti-navcount');
-        if (old) old.remove();
-        continue;
+        if (!folderCounts) continue; // Postfach-Zahl kommt vom Abgleich
       }
       const n = counts[path] || 0;
       let badge = a.querySelector('.ti-navcount');
@@ -1236,7 +1233,7 @@
       }
       const text = n ? `(${n})` : '';
       if (badge.textContent !== text) badge.textContent = text;
-      badge.title = isInbox ? `${n} Mail(s), die noch niemand übernommen hat – die fette Zahl daneben sind die ungelesenen`
+      badge.title = isInbox ? `${n} offene Mail(s), die noch niemand übernommen hat (gelesen und ungelesen) – die fette Zahl daneben sind die ungelesenen`
         : (n === 1 ? '1 offene Mail zugewiesen' : `${n} offene Mails zugewiesen`);
       badge.hidden = !n;
     }
