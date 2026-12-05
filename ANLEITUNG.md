@@ -32,7 +32,7 @@ Danach zeigt die Team-Inbox einmalig einen kurzen Hinweis, wie man **als info@ a
 - **Ordner links in Gmail:**
   - **Team/Info**, **Team/Fulfillment** …: Mails an das Postfach, die noch niemand übernommen hat
     - Was **dir** zugewiesen ist, liegt einfach in deinem Posteingang (kein eigener Ordner)
-    - **Kollegen/<Name>**: was Kollegen in diesem Postfach offen haben – zum Übernehmen, z. B. bei Urlaub (nur sichtbar, wenn dort etwas liegt)
+    - **Aufgaben im Team/<Name>**: was Kollegen in diesem Postfach offen haben – zum Übernehmen, z. B. bei Urlaub (nur sichtbar, wenn dort etwas liegt)
     - **Geschlossen**: erledigte Mails
 - **Senden & schließen:** Im Antwortfenster steht neben „Senden“ der Knopf **„Senden & schließen“**. Er schickt die Antwort und
   setzt die Mail danach auf „Geschlossen“. Über den kleinen Pfeil ▾ gibt es zusätzlich **„Senden, schließen & Zuweisung aufheben“**.
