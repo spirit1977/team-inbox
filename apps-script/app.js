@@ -20,10 +20,10 @@ const SEND_NOTIFICATIONS = true;
 const LABEL_PARENT = rootLabel_();
 const LABEL_ASSIGNED = LABEL_PARENT + '/Mir zugewiesen';
 // Ordner je Team-Postfach: „Team/<Postfach>“ (noch nicht übernommen) mit den Unterordnern
-// „Aufgaben im Team/<Name>“ (nur wenn vorhanden) und „Geschlossen“. Eigene Mails liegen nur im Posteingang.
+// „Aufgabe im Team/<Name>“ (nur wenn vorhanden) und „Geschlossen“. Eigene Mails liegen nur im Posteingang.
 // Name bewusst mit A, damit Gmail (sortiert alphabetisch) ihn über „Geschlossen“ anzeigt.
-const COLLEAGUES = 'Aufgaben im Team';
-const OLD_COLLEAGUES_SUB = 'Kollegen';                 // früherer Name (bis 2.5.80) – wird automatisch ersetzt
+const COLLEAGUES = 'Aufgabe im Team';
+const OLD_COLLEAGUE_SUBS = ['Kollegen', 'Aufgaben im Team']; // frühere Namen – werden automatisch ersetzt
 const OLD_INBOXES = LABEL_PARENT + '/Postfächer';   // Zwischenstand vom 02.12. – wird automatisch zurückgebaut
 const OLD_MINE = LABEL_PARENT + '/Meine';
 const OLD_COLLEAGUES = LABEL_PARENT + '/Kollegen';
@@ -1044,7 +1044,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
   tryIt_(() => {
     const now = Gmail.Users.Labels.list('me').labels || [];
     const containers = [];
-    inboxes.forEach(ib => { containers.push(inboxLabelName_(ib) + '/' + COLLEAGUES, inboxLabelName_(ib) + '/' + OLD_COLLEAGUES_SUB); });
+    inboxes.forEach(ib => [COLLEAGUES].concat(OLD_COLLEAGUE_SUBS).forEach(n => containers.push(inboxLabelName_(ib) + '/' + n)));
     containers.push(OLD_COLLEAGUES, OLD_INBOXES);
     containers.forEach(c => {
       const l = now.find(x => x.name === c);
@@ -1558,7 +1558,7 @@ function bulk_(req, me) {
     const base = inboxLabelName_(it.ib);
     const mainId = idOf(base, false);
     // alle Personen-Ordner dieses Postfachs (Meine, Kollegen/…) – werden neu gesetzt
-    const personIds = labels.filter(l => l.name === base + '/Meine' || l.name.indexOf(base + '/' + COLLEAGUES + '/') === 0 || l.name.indexOf(base + '/' + OLD_COLLEAGUES_SUB + '/') === 0).map(l => l.id);
+    const personIds = labels.filter(l => l.name === base + '/Meine' || [COLLEAGUES].concat(OLD_COLLEAGUE_SUBS).some(n => l.name.indexOf(base + '/' + n + '/') === 0)).map(l => l.id);
     const add = [], remove = [];
     const st = normStatus_(it.row.status);
     const who = String(it.row.assignee || '').toLowerCase();
@@ -1684,7 +1684,7 @@ function addInboxCounts_(mine, report) {
 
 /**
  * Ordner für eine zugewiesene Mail – aus Sicht von „me“:
- * „Team/<Postfach>/Aufgaben im Team/<Name>“ (eigene: kein Ordner, nur Posteingang) (persönliche Mails: „Team/Zugewiesen/<Name>“).
+ * „Team/<Postfach>/Aufgabe im Team/<Name>“ (eigene: kein Ordner, nur Posteingang) (persönliche Mails: „Team/Zugewiesen/<Name>“).
  */
 function personLabelOf_(record, inboxes, me) {
   const who = String(record.assignee || '').toLowerCase();
@@ -1700,11 +1700,11 @@ function isPersonLabel_(name, inboxes) {
   if (parts[0] !== LABEL_PARENT) return false;
   const isIb = n => inboxes.some(ib => ib.name === n);
   if (parts.length === 3 && isIb(parts[1]) && parts[2] === 'Meine') return true;
-  if (parts.length === 4 && isIb(parts[1]) && (parts[2] === COLLEAGUES || parts[2] === OLD_COLLEAGUES_SUB)) return true;
+  if (parts.length === 4 && isIb(parts[1]) && (parts[2] === COLLEAGUES || OLD_COLLEAGUE_SUBS.indexOf(parts[2]) >= 0)) return true;
   if (name.indexOf(LABEL_BY_PERSON + '/') === 0) return true;
   // ältere Varianten
   if (name === OLD_MINE || name.indexOf(OLD_COLLEAGUES + '/') === 0) return true;
-  return parts.length === 3 && isIb(parts[1]) && ['Geschlossen', 'Meine', OLD_COLLEAGUES_SUB, COLLEAGUES].indexOf(parts[2]) < 0;
+  return parts.length === 3 && isIb(parts[1]) && ['Geschlossen', 'Meine', COLLEAGUES].concat(OLD_COLLEAGUE_SUBS).indexOf(parts[2]) < 0;
 }
 
 /** Ordner eines Team-Postfachs: „Team/Postfächer/<Name>“ (früher „Team/<Name>“). */
@@ -1895,7 +1895,7 @@ function sendWelcome_(to, ib, me, webAppUrl) {
   }
 
   lines.push('Links in Gmail erscheint danach der Ordner „' + folder + '“ mit allen offenen Mails an ' + ib.address + ', die noch niemand übernommen hat.');
-  lines.push('Was dir zugewiesen ist, liegt in deinem Posteingang, was Kollegen offen haben unter „<Postfach>/Aufgaben im Team“.');
+  lines.push('Was dir zugewiesen ist, liegt in deinem Posteingang, was Kollegen offen haben unter „<Postfach>/Aufgabe im Team“.');
   lines.push('Mails, die dir zugewiesen werden, landen außerdem in deinem Posteingang.', '');
   lines.push('Damit deine Antworten an Kunden von ' + ib.address + ' kommen, zeigt dir die Team-Inbox in Gmail einen kurzen Hinweis zum Einrichten – einfach den Schritten dort folgen.', '');
 

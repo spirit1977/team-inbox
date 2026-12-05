@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.82', '05.12.2026', 'Ordner heißt „Aufgabe im Team“ (Einzahl)'],
   ['2.5.81', '05.12.2026', 'Ordner „Kollegen“ heißt jetzt „Aufgaben im Team“ und steht über „Geschlossen“'],
   ['2.5.80', '05.12.2026', 'Ordner „Meine“ entfällt – eigene Mails liegen im Posteingang'],
   ['2.5.79', '05.12.2026', 'Postfach-Ordner zeigen die Zahl offener Mails zuverlässig an'],

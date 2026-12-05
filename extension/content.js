@@ -224,7 +224,7 @@
     const who = (labelNames[email] || nameOf(email)).replace(/[\/\\]/g, '-');
     if (!ib) return root + '/Zugewiesen/' + who;
     if (email === me) return ''; // eigene Mails: kein Ordner, nur Posteingang
-    return root + '/' + ib.name + '/Aufgaben im Team/' + who;
+    return root + '/' + ib.name + '/Aufgabe im Team/' + who;
   }
   function adjustFolderCounts(before, after) {
     if (!folderCounts) return;
@@ -1235,12 +1235,12 @@
       let path = '';
       try { path = decodeURIComponent(a.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
       const parts = path.split('/');
-      // Ordner mit Zahl: Team/<Postfach>, …/Aufgaben im Team/<Name>, Team/Zugewiesen/<Name>
+      // Ordner mit Zahl: Team/<Postfach>, …/Aufgabe im Team/<Name>, Team/Zugewiesen/<Name>
       if (parts[0] !== root) continue;
       const ibName = inboxes.some((i) => i.name === parts[1]);
       const isInbox = parts.length === 2 && ibName;
       const isPerson = (ibName && parts.length === 3 && parts[2] === 'Meine') ||
-        (ibName && parts.length === 4 && parts[2] === 'Aufgaben im Team') ||
+        (ibName && parts.length === 4 && parts[2] === 'Aufgabe im Team') ||
         (parts.length === 3 && parts[1] === 'Zugewiesen');
       if (!isInbox && !isPerson) continue;
       if (isInbox) {
