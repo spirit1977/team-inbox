@@ -1175,6 +1175,13 @@
       const t = c.textContent.trim();
       if (/^\d+$/.test(t) && c.getBoundingClientRect().left > lr.left) { unread = Number(t); break; }
     }
+    // Zugeklappt zeigt Gmail keine Zahl, sondern nur einen fett geschriebenen Namen → das zählt auch als ungelesen
+    if (!unread) {
+      const fw = parseInt(getComputedStyle(a).fontWeight, 10) || 400;
+      const inner = a.querySelector('*');
+      const fw2 = inner ? (parseInt(getComputedStyle(inner).fontWeight, 10) || 400) : 400;
+      if (Math.max(fw, fw2) >= 600) unread = 1;
+    }
     const want = unread > 0 ? 'open' : 'closed';
     if (foldState[path] === want) return;
     // der kleine Pfeil links vom Namen

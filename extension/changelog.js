@@ -1,6 +1,7 @@
 // Änderungsprotokoll – wird in den Optionen ganz unten angezeigt (neueste zuerst).
 // Bei jeder neuen Version oben einen Eintrag ergänzen.
 self.TI_CHANGELOG = [
+  ['2.5.77', '05.12.2026', 'Postfach-Ordner mit ungelesenen Mails klappen zuverlässig auf'],
   ['2.5.76', '05.12.2026', 'Postfach-Ordner zeigen wieder die Zahl offener Mails in Klammern'],
   ['2.5.75', '05.12.2026', 'Vorlagen: Empfänger („An“) festlegbar – wird beim Einfügen eingetragen'],
   ['2.5.74', '04.12.2026', 'Kein endloses „wird abgeglichen …“ mehr: hängende Anfragen werden abgebrochen und neu gestartet'],
