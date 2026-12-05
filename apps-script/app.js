@@ -928,7 +928,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     for (let i = 2; i < parts.length; i++) ensureLabel(parts.slice(0, i).join('/'));
   });
 
-  Object.keys(names).forEach(name => {
+  Object.keys(names).forEach(name => tryIt_(() => { // ein Ordner mit Problem hält die anderen nicht auf
     const want = wanted[name] || {};
     const wantIds = Object.keys(want);
     const isPerson = isPersonLabel_(name, inboxes);
@@ -939,7 +939,10 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     }
     if (!wantIds.length && !GmailApp.getUserLabelByName(name)) return;
     ensureLabel(name);
+    // Gerade erst angelegt? Dann kennt GmailApp den Ordner in diesem Durchlauf manchmal noch nicht →
+    // beim nächsten Abgleich (wenige Sekunden später) befüllen
     const gl = GmailApp.getUserLabelByName(name);
+    if (!gl) return;
     const current = gl.getThreads(0, 500);
     const have = {};
     current.forEach(t => { have[t.getId()] = true; });
@@ -949,7 +952,7 @@ function syncAssignments_(me, props, labels, ensureLabel, report, lastSync) {
     for (let i = 0; i < toAdd.length; i += 100) gl.addToThreads(toAdd.slice(i, i + 100));
     // Mails, die ein Kollege übernimmt, brauchen meine Aufmerksamkeit nicht → bei mir als gelesen markieren
     if (name.indexOf('/' + COLLEAGUES + '/') > 0) for (let i = 0; i < toAdd.length; i += 100) tryIt_(() => GmailApp.markThreadsRead(toAdd.slice(i, i + 100)));
-  });
+  }, e => console.warn('Ordner ' + name + ': ' + e.message)));
 
   // Zahlen für die Ordner links: genau so viele, wie wirklich im Ordner liegen
   report.personCounts = {};
