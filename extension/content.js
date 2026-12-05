@@ -1165,23 +1165,37 @@
    * Postfach-Ordner links automatisch auf- bzw. zuklappen: aufgeklappt, wenn es dort ungelesene Mails gibt, sonst zu.
    * Reagiert nur, wenn sich das ändert – von Hand auf- oder zugeklappte Ordner bleiben bis dahin, wie sie sind.
    */
-  function autoFold(a, path) {
+  /** Hat dieser Ordner-Eintrag links ungelesene Mails? (Gmails Zahl in der Zeile oder fett geschriebener Name) */
+  function linkUnread(a) {
     const row = navRow(a);
     const lr = a.getBoundingClientRect();
-    // Gmails eigene Zahl (ungelesen) rechts in der Zeile; unsere graue „(n)“ zählt nicht
-    let unread = 0;
     for (const c of row.querySelectorAll('div, span')) {
       if (c.childElementCount || c.closest('.ti-navcount') || a.contains(c)) continue;
       const t = c.textContent.trim();
-      if (/^\d+$/.test(t) && c.getBoundingClientRect().left > lr.left) { unread = Number(t); break; }
+      if (/^\d+$/.test(t) && Number(t) > 0 && c.getBoundingClientRect().left > lr.left) return true;
     }
-    // Zugeklappt zeigt Gmail keine Zahl, sondern nur einen fett geschriebenen Namen → das zählt auch als ungelesen
+    const fw = parseInt(getComputedStyle(a).fontWeight, 10) || 400;
+    const inner = a.querySelector('*');
+    const fw2 = inner ? (parseInt(getComputedStyle(inner).fontWeight, 10) || 400) : 400;
+    return Math.max(fw, fw2) >= 600;
+  }
+  const foldChangedAt = {};
+  function autoFold(a, path) {
+    const row = navRow(a);
+    const lr = a.getBoundingClientRect();
+    // Ungelesen = der Ordner selbst ODER einer seiner Unterordner (aufgeklappt sieht man das nur an den Unterordnern,
+    // zugeklappt nur am fetten Namen) – sonst würde der Ordner ständig auf- und zuklappen
+    let unread = linkUnread(a) ? 1 : 0;
     if (!unread) {
-      const fw = parseInt(getComputedStyle(a).fontWeight, 10) || 400;
-      const inner = a.querySelector('*');
-      const fw2 = inner ? (parseInt(getComputedStyle(inner).fontWeight, 10) || 400) : 400;
-      if (Math.max(fw, fw2) >= 600) unread = 1;
+      for (const x of document.querySelectorAll('a[href*="#label/"]')) {
+        if (x === a || x.offsetParent === null) continue;
+        let p = '';
+        try { p = decodeURIComponent(x.getAttribute('href').split('#label/')[1].replace(/\+/g, ' ')); } catch (e) { continue; }
+        if (p.indexOf(path + '/') === 0 && linkUnread(x)) { unread = 1; break; }
+      }
     }
+    // Nach einem Auf-/Zuklappen kurz abwarten, bis Gmail die Liste neu gezeichnet hat
+    if (Date.now() - (foldChangedAt[path] || 0) < 4000) return;
     const want = unread > 0 ? 'open' : 'closed';
     if (foldState[path] === want) return;
     // der kleine Pfeil links vom Namen
@@ -1197,6 +1211,7 @@
     if (!arrow) return;
     foldState[path] = want;
     if ((want === 'open') !== childrenVisible(path)) {
+      foldChangedAt[path] = Date.now();
       for (const type of ['mousedown', 'mouseup', 'click']) arrow.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
     }
   }
