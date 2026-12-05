@@ -1660,12 +1660,21 @@ function applyStatusNow_(me, threadId, record) {
 /** Anzahl Mails im Ordner „Team/<Postfach>“ (offene; geschlossene liegen unter „…/Geschlossen“). */
 function addInboxCounts_(mine, report) {
   report.personCounts = report.personCounts || {};
-  const all = tryIt_(() => Gmail.Users.Labels.list('me').labels) || [];
+  const all = tryIt_(() => gmailRetry_(() => Gmail.Users.Labels.list('me').labels)) || [];
   mine.forEach(ib => {
     const name = inboxLabelName_(ib);
     const l = all.find(x => x.name === name);
-    const full = l && tryIt_(() => Gmail.Users.Labels.get('me', l.id));
-    if (full) report.personCounts[name] = full.threadsTotal || 0;
+    let n = null;
+    if (l) {
+      const full = tryIt_(() => gmailRetry_(() => Gmail.Users.Labels.get('me', l.id)));
+      if (full && full.threadsTotal != null) n = Number(full.threadsTotal) || 0;
+    }
+    // Ersatzweg, falls Gmail die Zahl gerade nicht liefert: Mails mit genau diesem Ordner zählen
+    if (n === null) {
+      const lab = tryIt_(() => GmailApp.getUserLabelByName(name));
+      if (lab) n = tryIt_(() => lab.getThreads(0, 500).length);
+    }
+    if (n !== null && n !== undefined) report.personCounts[name] = n;
   });
 }
 

@@ -1661,7 +1661,15 @@
   async function renderSendAsCard() {
     const { lastSyncResult, sendAsLater = {} } = await store('local', 'get', ['lastSyncResult', 'sendAsLater']);
     const pc = lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.personCounts;
-    if (pc) { folderCounts = pc; decorateNav(); }
+    if (pc) {
+      // Postfach-Zahl fehlt in diesem Abgleich (Gmail kurz überlastet)? → letzte bekannte Zahl behalten
+      const next = { ...pc };
+      if (folderCounts) for (const ib of inboxes) {
+        const k = root + '/' + ib.name;
+        if (next[k] == null && folderCounts[k] != null) next[k] = folderCounts[k];
+      }
+      folderCounts = next; decorateNav();
+    }
     const list = (lastSyncResult && lastSyncResult.ok && lastSyncResult.data && lastSyncResult.data.sendAs) || [];
     sendAsStatus = list.map((x) => ({ address: String(x.address).toLowerCase(), ok: !!x.ok }));
     const item = list.find((x) => !x.ok && !(sendAsLater[x.address] > Date.now()));
