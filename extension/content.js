@@ -894,6 +894,30 @@
     if (el.classList.contains('ti-sendclose')) row.insertBefore(el, row.firstChild); else row.appendChild(el);
   }
 
+  /** Empfänger aus der Vorlage ins „An“-Feld eintragen (nur Adressen, die dort noch nicht stehen). */
+  function addRecipients(root, list) {
+    const addrs = String(list).split(/[,;\s]+/).map((x) => x.trim()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
+    if (!addrs.length) return;
+    // Bei Antworten ist das Empfängerfeld oft zugeklappt → einmal aufklappen
+    let input = root.querySelector('input[name="to"]:not([type="hidden"]), input[aria-label="An"], input[aria-label="To"], input[aria-label*="Empfänger"]');
+    if (!input || input.offsetParent === null) {
+      const summary = root.querySelector('[aria-label*="Empfänger"][role="button"], .aoD.hl, .oL.aDm');
+      if (summary) summary.click();
+      input = root.querySelector('input[name="to"]:not([type="hidden"]), input[aria-label="An"], input[aria-label="To"], input[aria-label*="Empfänger"]');
+    }
+    if (!input) return;
+    const present = (root.textContent || '').toLowerCase() + ' ' + [...root.querySelectorAll('[email]')].map((e) => e.getAttribute('email')).join(' ').toLowerCase();
+    const todo = addrs.filter((a) => present.indexOf(a.toLowerCase()) < 0);
+    if (!todo.length) return;
+    input.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, (input.value ? input.value + ', ' : '') + todo.join(', ') + ', ');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    // Gmail macht beim Verlassen des Feldes aus dem Text die Empfänger-Kästchen
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true }));
+    input.blur();
+  }
+
   /** Fügt in Gmail-Schreibfenster „Vorlage“ und – bei Antworten auf die offene Mail – „Senden & schließen“ ein. */
   /** Gehört die geöffnete Mail zu einem eingerichteten Team-Postfach? Nur dann zeigt sich die Team-Inbox. */
   function isTeamMail() {
@@ -1090,6 +1114,7 @@
     const filled = fillPlaceholders(t.text, pseudoRecord, rich);
     const html = rich ? TIRichText.clean(filled) : TIRichText.textToHtml(filled);
 
+    if (t.to) addRecipients(root, t.to);
     const subj = root.querySelector('input[name="subjectbox"]');
     if (subj && t.subject && subj.offsetParent !== null) {
       subj.value = fillPlaceholders(t.subject, pseudoRecord, false);

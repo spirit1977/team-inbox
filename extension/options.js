@@ -653,6 +653,7 @@ function renderTemplates() {
       </div>
       <div class="sentence">
         <span class="lbl">Postfach</span><select data-k="inbox">${inboxOptions(t.inbox, 'alle Postfächer')}</select>
+        <span class="lbl">An</span><input type="text" data-k="to" placeholder="optional, z. B. versand@dhl.de (mehrere mit Komma)" value="${esc(t.to || '')}">
         <span class="lbl">Betreff</span><input type="text" data-k="subject" placeholder="z. B. Ihre Anfrage zu PRE-FBA (wird bei neuen Mails eingesetzt)" value="${esc(t.subject || '')}">
       </div>
       <div class="rte-bar">
@@ -720,7 +721,7 @@ function renderTemplates() {
       title: () => card.querySelector('[data-k=name]').value.trim() || 'Neue Vorlage',
       sub: () => {
         const ib = (meta.inboxes || []).find((x) => x.address === tpls[i].inbox);
-        return [ib ? ib.name : 'alle Postfächer', tpls[i].subject ? `Betreff: ${tpls[i].subject}` : ''].filter(Boolean).join(' · ');
+        return [ib ? ib.name : 'alle Postfächer', tpls[i].to ? `An: ${tpls[i].to}` : '', tpls[i].subject ? `Betreff: ${tpls[i].subject}` : ''].filter(Boolean).join(' · ');
       },
       watch: '[data-k]',
     });
@@ -729,7 +730,7 @@ function renderTemplates() {
 }
 
 document.getElementById('addTpl').onclick = () => {
-  tpls.push({ name: '', text: '', inbox: '', subject: '' });
+  tpls.push({ name: '', text: '', inbox: '', subject: '', to: '' });
   openCards.add('tpl:' + (tpls.length - 1));
   renderTemplates();
   const inputs = document.querySelectorAll('#tplList .card:last-child input[data-k="name"]');
